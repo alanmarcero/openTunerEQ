@@ -83,23 +83,23 @@ def notes_from_tag_message(message, tag):
     return message
 
 
-def read_tag_message(tag):
+def read_tag_message(ref):
     kind = subprocess.check_output(
-        ["git", "for-each-ref", f"refs/tags/{tag}", "--format=%(objecttype)"],
+        ["git", "for-each-ref", ref, "--format=%(objecttype)"],
         text=True,
     ).strip()
     if kind != "tag":
         return ""
     return subprocess.check_output(
-        ["git", "for-each-ref", f"refs/tags/{tag}", "--format=%(contents)"],
+        ["git", "for-each-ref", ref, "--format=%(contents)"],
         text=True,
     )
 
 
-def previous_tag(tag):
+def previous_tag(ref):
     try:
         return subprocess.check_output(
-            ["git", "describe", "--tags", "--abbrev=0", f"{tag}^"],
+            ["git", "describe", "--tags", "--abbrev=0", "--end-of-options", f"{ref}^"],
             text=True,
             stderr=subprocess.DEVNULL,
         ).strip()
@@ -131,20 +131,20 @@ def render_body(notes, tag, previous, repository):
     return "\n".join(parts) + "\n"
 
 
-def release_notes(tag, changelog_path):
+def release_notes(tag, ref, changelog_path):
     notes = ""
     changelog = find_changelog(changelog_path)
     if changelog is not None:
         notes = extract_changelog_section(changelog.read_text(encoding="utf-8"), version_of(tag))
     if not notes:
-        notes = notes_from_tag_message(read_tag_message(tag), tag)
+        notes = notes_from_tag_message(read_tag_message(ref), tag)
     if not notes:
         version = version_of(tag)
         raise SystemExit(
             f"No release notes for {tag}. Add a CHANGELOG.md section headed "
             f"'## [{version}]' or '## v{version}', or annotate the tag with a message."
         )
-    return render_body(notes, tag, previous_tag(tag), repository_name())
+    return render_body(notes, tag, previous_tag(ref), repository_name())
 
 
 def main(argv):
@@ -153,7 +153,18 @@ def main(argv):
     parser.add_argument("--output", required=True)
     parser.add_argument("--changelog", default="")
     args = parser.parse_args(argv)
-    Path(args.output).write_text(release_notes(args.tag, args.changelog), encoding="utf-8")
+    if re.fullmatch(r"v\d+\.\d+\.\d+", args.tag) is None:
+        raise SystemExit(f"unsupported release tag: {args.tag}")
+    ref = f"refs/tags/{args.tag}"
+    try:
+        subprocess.check_output(
+            ["git", "rev-parse", "--verify", "--end-of-options", ref],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+    except subprocess.CalledProcessError:
+        raise SystemExit(f"{args.tag} is not a release tag in this repository")
+    Path(args.output).write_text(release_notes(args.tag, ref, args.changelog), encoding="utf-8")
 
 
 if __name__ == "__main__":
