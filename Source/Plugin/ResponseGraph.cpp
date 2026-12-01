@@ -47,12 +47,12 @@ void ResponseGraph::resized() {
     analyzerToggle.setBounds(row.removeFromRight(92));
 }
 void ResponseGraph::refresh() {
-    const auto enabled = processor.state.getRawParameterValue("analyzerEnabled")->load() > 0.5f;
-    const auto nextStyle = juce::jlimit(0, 2, static_cast<int>(processor.state.getRawParameterValue("analyzerStyle")->load()));
-    const auto nextAfterEQ = processor.state.getRawParameterValue("analyzerSource")->load() > 0.5f;
-    analyzerFrozen = processor.state.getRawParameterValue("analyzerFreeze")->load() > 0.5f;
-    const auto releaseIndex = juce::jlimit(0, 2, static_cast<int>(processor.state.getRawParameterValue("analyzerRelease")->load()));
-    const auto tiltIndex = juce::jlimit(0, 3, static_cast<int>(processor.state.getRawParameterValue("analyzerTilt")->load()));
+    const auto enabled = processor.midiCc.valueFor("analyzerEnabled") > 0.5f;
+    const auto nextStyle = juce::jlimit(0, 2, static_cast<int>(processor.midiCc.valueFor("analyzerStyle")));
+    const auto nextAfterEQ = processor.midiCc.valueFor("analyzerSource") > 0.5f;
+    analyzerFrozen = processor.midiCc.valueFor("analyzerFreeze") > 0.5f;
+    const auto releaseIndex = juce::jlimit(0, 2, static_cast<int>(processor.midiCc.valueFor("analyzerRelease")));
+    const auto tiltIndex = juce::jlimit(0, 3, static_cast<int>(processor.midiCc.valueFor("analyzerTilt")));
     constexpr std::array<float, 3> releaseRates {24.0f, 48.0f, 96.0f};
     constexpr std::array<float, 4> tiltAmounts {0.0f, 3.0f, 4.5f, 6.0f};
     tiltDbPerOctave = tiltAmounts[static_cast<size_t>(tiltIndex)];
@@ -310,6 +310,9 @@ void ResponseGraph::mouseDown(const juce::MouseEvent& e) {
             if (auto* param = processor.state.getParameter(id)) {
                 const bool locked = processor.isParamLocked(id);
                 menu.addItem(itemId, (locked ? "Unlock " : "Lock ") + param->getName(64));
+                juce::PopupMenu ccMenu;
+                processor.midiCc.addMenuItems(ccMenu, id, 10000 + 129 * (itemId - 1));
+                menu.addSubMenu(param->getName(64) + " MIDI CC", ccMenu);
             }
             ++itemId;
         }
@@ -323,6 +326,10 @@ void ResponseGraph::mouseDown(const juce::MouseEvent& e) {
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea({screenPos.x, screenPos.y, 1, 1}),
                            [safe, ids, unlockAllId](int choice) {
                                if (safe == nullptr || choice <= 0) return;
+                               for (size_t index = 0; index < ids.size(); ++index)
+                                   if (safe->processor.midiCc.applyMenuItem(ids[index], choice,
+                                                                           10000 + 129 * static_cast<int>(index)))
+                                       return;
                                if (choice == unlockAllId) safe->processor.unlockAllParams();
                                else if (choice <= static_cast<int>(ids.size())) {
                                    const auto& id = ids[static_cast<size_t>(choice - 1)];

@@ -2,6 +2,7 @@
 #include "FactoryPresets.h"
 #include "PluginEditor.h"
 #include "Notes.h"
+#include "MidiCcSpans.h"
 #include <cmath>
 namespace {
 juce::StringArray factoryNames() {
@@ -50,21 +51,26 @@ bool TunerProcessor::isBusesLayoutSupported(const BusesLayout& layout) const {
     return (main == juce::AudioChannelSet::mono() || main == juce::AudioChannelSet::stereo()) && main == layout.getMainInputChannelSet();
 }
 ote::Settings TunerProcessor::readSettings() const noexcept {
-    auto safe = [](const std::atomic<float>* p, float fallback) { const auto v = p->load(); return std::isfinite(v) ? v : fallback; };
+    auto safe = [this](const std::atomic<float>* p, float fallback) {
+        const auto value = midiCc.valueFor(p);
+        return std::isfinite(value) ? value : fallback;
+    };
     // The 0.1 dB grid stores 0 dB as about 4e-7. Rounding makes 0 exact.
     auto tenths = [](double value) { return std::round(value * 10.0) / 10.0; };
     ote::Settings result;
-    result.snap = snap->load() > 0.5f; result.bypass = bypass->load() > 0.5f; result.outputDb = safe(output, 0);
+    result.snap = midiCc.valueFor(snap) > 0.5f;
+    result.bypass = midiCc.valueFor(bypass) > 0.5f;
+    result.outputDb = safe(output, 0);
     result.a4 = safe(reference, static_cast<float>(ote::standardPitch));
     result.scale = safe(scale, 100.0f) * 0.01;
-    result.autoGain = autoGain->load() > 0.5f;
-    result.phaseCompensation = phaseComp->load() > 0.5f;
+    result.autoGain = midiCc.valueFor(autoGain) > 0.5f;
+    result.phaseCompensation = midiCc.valueFor(phaseComp) > 0.5f;
     result.dynamicThresholdDb = safe(dynThreshold, -24);
     const auto bellLaw = static_cast<ote::QMode>(juce::jlimit(0, 2, static_cast<int>(std::lround(safe(qMode, 0)))));
-    result.soloBand = soloSelected->load() > 0.5f ? juce::jlimit(0, 4, activeSelectedBand.load()) : -1;
+    result.soloBand = midiCc.valueFor(soloSelected) > 0.5f ? juce::jlimit(0, 4, activeSelectedBand.load()) : -1;
     for (size_t i = 0; i < values.size(); ++i) {
         const auto& v = values[i]; auto& b = result.bands[i];
-        b.enabled = v.enabled->load() > 0.5f;
+        b.enabled = midiCc.valueFor(v.enabled) > 0.5f;
         b.shape = static_cast<ote::Shape>(juce::jlimit(0, 6, static_cast<int>(safe(v.shape, 0))));
         b.frequency = safe(v.freq, 440); b.gainDb = tenths(safe(v.gain, 0)) * result.scale; b.q = safe(v.q, 0.7071f);
         b.slope = params::slopeValues[static_cast<size_t>(juce::jlimit(0, 3, static_cast<int>(safe(v.slope, 0))))];
@@ -76,21 +82,28 @@ ote::Settings TunerProcessor::readSettings() const noexcept {
     return result;
 }
 double TunerProcessor::bandFrequency(int index) const noexcept {
-    return ote::effectiveFrequency(values[static_cast<size_t>(index)].freq->load(), snap->load() > 0.5f, uiSampleRate.load(), referencePitch());
+    return ote::effectiveFrequency(midiCc.valueFor(values[static_cast<size_t>(index)].freq),
+                                   midiCc.valueFor(snap) > 0.5f, uiSampleRate.load(), referencePitch());
 }
-void TunerProcessor::process(juce::AudioBuffer<float>& buffer, bool forceBypass) {
+void TunerProcessor::process(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, bool forceBypass) {
     juce::ScopedNoDenormals noDenormals;
     auto* playHead = getPlayHead();
     artworkClock.update(playHead ? playHead->getPosition() : juce::Optional<juce::AudioPlayHead::PositionInfo>{},
                         buffer.getNumSamples(), uiSampleRate.load(std::memory_order_relaxed));
     for (int i = getTotalNumInputChannels(); i < buffer.getNumChannels(); ++i) buffer.clear(i, 0, buffer.getNumSamples());
-    const bool visualize = analyzerEnabled->load() > 0.5f;
-    const bool afterEQ = analyzerSource->load() > 0.5f;
-    if (!afterEQ) spectrum.push(buffer, visualize, false);
-    auto settings = readSettings(); settings.bypass = settings.bypass || forceBypass;
-    engine.setSettings(settings);
-    engine.process(buffer.getArrayOfWritePointers(), std::min(2, buffer.getNumChannels()), buffer.getNumSamples());
-    if (afterEQ) spectrum.push(buffer, visualize, true);
+    const int channels = std::min(2, buffer.getNumChannels());
+    renderMidiCcSpans(midi, buffer.getNumSamples(), midiCc, [&](int start, int count) {
+        juce::AudioBuffer<float> span(buffer.getArrayOfWritePointers(), channels, start, count);
+        const bool visualize = midiCc.valueFor(analyzerEnabled) > 0.5f;
+        const bool afterEQ = midiCc.valueFor(analyzerSource) > 0.5f;
+        if (!afterEQ) spectrum.push(span, visualize, false);
+        auto settings = readSettings();
+        settings.bypass = settings.bypass || forceBypass;
+        engine.setSettings(settings);
+        engine.process(span.getArrayOfWritePointers(), channels, count);
+        if (afterEQ) spectrum.push(span, visualize, true);
+    });
+    midi.clear();
     // The editor reads with exchange(0). Keep the highest value until that read.
     auto raise = [](std::atomic<float>& meter, float value) {
         auto current = meter.load();
@@ -104,8 +117,8 @@ void TunerProcessor::process(juce::AudioBuffer<float>& buffer, bool forceBypass)
     for (int i = 0; i < buffer.getNumChannels(); ++i) level = std::max(level, buffer.getMagnitude(i, 0, buffer.getNumSamples()));
     raise(peak, level);
 }
-void TunerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { process(buffer, false); }
-void TunerProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) { process(buffer, true); }
+void TunerProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) { process(buffer, midi, false); }
+void TunerProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) { process(buffer, midi, true); }
 void TunerProcessor::injectDefaults(juce::ValueTree& tree) const {
     const std::pair<const char*, float> defaults[] {
         {"analyzerEnabled", 1.0f}, {"analyzerStyle", 0.0f}, {"analyzerSource", 0.0f},
@@ -157,7 +170,9 @@ void TunerProcessor::readParameters(const juce::MemoryBlock& block) {
 }
 void TunerProcessor::getStateInformation(juce::MemoryBlock& dest) {
     abCompare.flushActive();
-    if (auto xml = state.copyState().createXml()) {
+    auto tree = state.copyState();
+    midiCc.writeState(tree);
+    if (auto xml = tree.createXml()) {
         auto* extra = xml->createNewChildElement("suite");
         preset.write(*extra);
         extra->setAttribute("editorWidth", editorWidth.load());
@@ -203,6 +218,9 @@ void TunerProcessor::setStateInformation(const void* data, int size) {
     }
     auto tree = juce::ValueTree::fromXml(*xml);
     if (!tree.isValid()) return;
+    midiCc.restoreState(tree);
+    if (const auto mappings = tree.getChildWithName("MidiCcMappings"); mappings.isValid())
+        tree.removeChild(mappings, nullptr);
     injectDefaults(tree);
     state.replaceState(tree);
     if (!hadSuite) { preset = {}; unlockAllParams(); }

@@ -23,9 +23,8 @@ public:
 private:
     TunerProcessor& processor;
     SpectrumAnalyzer analyzer;
-    juce::TextButton analyzerToggle {"Analyzer"};
-    juce::TextButton freezeToggle {"Freeze"};
-    juce::ComboBox analyzerStyle, analyzerSource, analyzerRelease, analyzerTilt;
+    ui::PopupSafeControl<juce::TextButton> analyzerToggle {"Analyzer"}, freezeToggle {"Freeze"};
+    ui::PopupSafeControl<juce::ComboBox> analyzerStyle, analyzerSource, analyzerRelease, analyzerTilt;
     std::unique_ptr<params::State::ButtonAttachment> analyzerAttachment;
     std::unique_ptr<params::State::ButtonAttachment> freezeAttachment;
     std::unique_ptr<params::State::ComboBoxAttachment> styleAttachment, sourceAttachment, releaseAttachment, tiltAttachment;

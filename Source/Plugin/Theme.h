@@ -1,6 +1,36 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
 namespace ui {
+struct ManualEdit {
+    std::function<void()> onEditStarted;
+};
+
+template <typename Control>
+class PopupSafeControl : public Control, public ManualEdit {
+public:
+    using Control::Control;
+
+    void mouseDown(const juce::MouseEvent& event) override {
+        popup = event.mods.isPopupMenu();
+        if (popup) return;
+        if (event.mods.isLeftButtonDown() && this->onEditStarted) this->onEditStarted();
+        Control::mouseDown(event);
+    }
+    void mouseDrag(const juce::MouseEvent& event) override {
+        if (!popup) Control::mouseDrag(event);
+    }
+    void mouseUp(const juce::MouseEvent& event) override {
+        if (!popup) Control::mouseUp(event);
+        popup = false;
+    }
+    void mouseDoubleClick(const juce::MouseEvent& event) override {
+        if (!event.mods.isPopupMenu()) Control::mouseDoubleClick(event);
+    }
+
+private:
+    bool popup = false;
+};
+
 inline const juce::Colour background {0xff0d1317}, panel {0xf0152026}, ink {0xffe6f0f5}, muted {0xff869ca8}, copper {0xffffbe3b}, warning {0xffe98779}, field {0xff131a20};
 inline const std::array<juce::Colour, 5> bandColours {
     juce::Colour(0xffffbe3b), juce::Colour(0xff48f0c8), juce::Colour(0xff78c6c1), juce::Colour(0xff84b9db), juce::Colour(0xffb9a3d5)};

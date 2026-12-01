@@ -5,6 +5,7 @@
 #include "ABCompare.h"
 #include "ParameterUndo.h"
 #include "PresetStore.h"
+#include "MidiCcMapping.h"
 #include <mutex>
 #include <set>
 class TunerProcessor final : public juce::AudioProcessor {
@@ -19,7 +20,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
     const juce::String getName() const override { return "openTunerEQ"; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return ote::estimateTailSeconds(readSettings(), displaySampleRate()); }
     int getNumPrograms() override;
@@ -32,8 +33,8 @@ public:
     juce::AudioProcessorParameter* getBypassParameter() const override;
     ote::Settings readSettings() const noexcept;
     double bandFrequency(int band) const noexcept;
-    double referencePitch() const noexcept { return reference->load(); }
-    bool usesFlats() const noexcept { return flats->load() > 0.5f; }
+    double referencePitch() const noexcept { return midiCc.valueFor(reference); }
+    bool usesFlats() const noexcept { return midiCc.valueFor(flats) > 0.5f; }
     double displaySampleRate() const noexcept { return uiSampleRate.load(); }
     void setParameter(const juce::String& id, float value);
     bool isParamLocked(const juce::String& id) const;
@@ -52,6 +53,7 @@ public:
     void loadPreset(const suite::PresetStore::Item&);
     bool savePreset(const juce::String& name);
     params::State state;
+    MidiCcMapping midiCc{state};
     SpectrumCapture spectrum;
     float artworkPhase() const noexcept { return artworkClock.currentPhase(); }
     std::atomic<float> peak {0};
@@ -86,6 +88,6 @@ private:
     ote::Equalizer engine;
     mutable std::mutex lockMutex;
     std::set<juce::String> lockedParams;
-    void process(juce::AudioBuffer<float>&, bool forceBypass);
+    void process(juce::AudioBuffer<float>&, juce::MidiBuffer&, bool forceBypass);
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TunerProcessor)
 };

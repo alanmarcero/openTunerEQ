@@ -75,7 +75,8 @@ void TuningFork::paint(juce::Graphics& g) {
 }
 TunerEditor::TunerEditor(TunerProcessor& p)
     : AudioProcessorEditor(p), processor(p), fork(p), meter(p.peak, juce::Colour(0xff48f0c8)), graph(p), piano(p), suite(p),
-      lockOverlay(p), lastLockRevision(p.lockRevision.load(std::memory_order_relaxed)) {
+      lockOverlay(p), lastLockRevision(p.lockRevision.load(std::memory_order_relaxed)),
+      midiControls(p.state, p.midiCc) {
     setLookAndFeel(&theme);
     addAndMakeVisible(content);
     for (juce::Component* c : std::initializer_list<juce::Component*>{&faceplate, &fork, &meter}) content.addAndMakeVisible(c);
@@ -148,6 +149,16 @@ TunerEditor::TunerEditor(TunerProcessor& p)
     }
     for (auto* parameter : processor.getParameters()) parameter->addListener(this);
     content.addAndMakeVisible(lockOverlay);
+    const auto bindMidiControls = [&](auto&& bind, juce::Component& component) -> void {
+        const auto id = component.getComponentID();
+        if (id.isNotEmpty() && p.state.getParameter(id) != nullptr) {
+            midiControls.bind(component, id, false);
+            if (auto* editor = dynamic_cast<ui::ManualEdit*>(&component))
+                editor->onEditStarted = [this, id] { processor.midiCc.clearOverrideFor(id); };
+        }
+        for (auto* child : component.getChildren()) bind(bind, *child);
+    };
+    bindMidiControls(bindMidiControls, content);
     content.addMouseListener(this, true);
     select(processor.activeSelectedBand.load()); startTimerHz(24);
 }
@@ -176,10 +187,15 @@ void TunerEditor::timerCallback() {
         lockOverlay.repaint();
     }
     suite.refresh();
+    midiControls.refresh();
     graph.animate();
     const auto phase = processor.artworkPhase();
     if (forkPhase != phase) { forkPhase = phase; fork.repaint(); }
     auto changed = pendingRefresh.exchange(0);
+    if (const auto revision = processor.midiCc.revision(); revision != midiRevision) {
+        midiRevision = revision;
+        changed = everything;
+    }
     if (shownRate != processor.displaySampleRate()) changed = everything;
     if (changed == 0) return;
     shownRate = processor.displaySampleRate();
@@ -243,10 +259,17 @@ void TunerEditor::mouseDown(const juce::MouseEvent& e) {
             break;
         }
     }
-    if (paramId.isEmpty() || target == nullptr) return;
+    if (paramId.isEmpty() || target == nullptr) {
+        if (e.eventComponent == &content || e.eventComponent == this)
+            processor.midiCc.showAllParametersMenu(content);
+        return;
+    }
     auto* param = processor.state.getParameter(paramId);
     if (param == nullptr) return;
     juce::PopupMenu menu;
+    juce::PopupMenu ccMenu;
+    processor.midiCc.addMenuItems(ccMenu, paramId);
+    menu.addSubMenu("MIDI CC", ccMenu);
     const bool locked = processor.isParamLocked(paramId);
     menu.addItem(1, (locked ? "Unlock " : "Lock ") + param->getName(64));
     if (processor.hasLockedParams()) {
@@ -259,6 +282,7 @@ void TunerEditor::mouseDown(const juce::MouseEvent& e) {
                            if (safe == nullptr) return;
                            if (choice == 1) safe->processor.setParamLocked(paramId, !safe->processor.isParamLocked(paramId));
                            else if (choice == 2) safe->processor.unlockAllParams();
+                           else safe->processor.midiCc.applyMenuItem(paramId, choice);
                            safe->lockOverlay.repaint();
                        });
 }

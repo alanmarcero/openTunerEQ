@@ -140,7 +140,9 @@ void BandPanel::refresh() {
     repaint();
 }
 void BandPanel::setSelected(bool value) { selected = value; repaint(); }
-void BandPanel::mouseDown(const juce::MouseEvent&) { if (onSelect) onSelect(index); }
+void BandPanel::mouseDown(const juce::MouseEvent& event) {
+    if (!event.mods.isPopupMenu() && onSelect) onSelect(index);
+}
 void BandPanel::paint(juce::Graphics& g) {
     auto area = getLocalBounds().toFloat().reduced(1);
     g.setColour(ui::panel.withAlpha(0.97f)); g.fillRoundedRectangle(area, 9);

@@ -30,7 +30,8 @@ if(OTE_BUILD_PLUGIN)
         COMPANY_NAME "Alan Marcero" BUNDLE_ID "com.alanmarcero.opentunereq"
         PRODUCT_NAME "openTunerEQ" PLUGIN_MANUFACTURER_CODE Amrc PLUGIN_CODE OtEq
         FORMATS ${plugin_formats} VST3_CATEGORIES Fx EQ
-        IS_SYNTH FALSE NEEDS_MIDI_INPUT FALSE NEEDS_MIDI_OUTPUT FALSE IS_MIDI_EFFECT FALSE
+        AU_MAIN_TYPE kAudioUnitType_Effect
+        IS_SYNTH FALSE NEEDS_MIDI_INPUT TRUE NEEDS_MIDI_OUTPUT FALSE IS_MIDI_EFFECT FALSE
         EDITOR_WANTS_KEYBOARD_FOCUS TRUE COPY_PLUGIN_AFTER_BUILD FALSE)
     target_sources(openTunerEQ PRIVATE
         Source/Plugin/Parameters.cpp Source/Plugin/PluginProcessor.cpp

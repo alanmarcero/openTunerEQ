@@ -5,6 +5,32 @@
 #include <cmath>
 #include <cstdlib>
 void require(bool value, const char* name) { if (!value) { std::cerr << "FAIL: " << name << '\n'; std::exit(1); } }
+
+void checkMidiCcMapping() {
+    TunerProcessor processor;
+    processor.setParameter("output", 0);
+    juce::MemoryBlock state;
+    processor.getStateInformation(state);
+    auto xml = juce::AudioProcessor::getXmlFromBinary(state.getData(), static_cast<int>(state.getSize()));
+    auto* mapping = xml->createNewChildElement("MidiCcMappings")->createNewChildElement("Mapping");
+    mapping->setAttribute("id", "output");
+    mapping->setAttribute("cc", 35);
+    juce::AudioProcessor::copyXmlToBinary(*xml, state);
+    processor.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    processor.prepareToPlay(48000, 256);
+    juce::AudioBuffer<float> audio(2, 256);
+    audio.clear();
+    juce::MidiBuffer midi;
+    midi.addEvent(juce::MidiMessage::controllerEvent(1, 35, 127), 64);
+    processor.processBlock(audio, midi);
+    require(processor.readSettings().outputDb > 6.0f, "MIDI CC changes the EQ output setting");
+    require(std::abs(processor.state.getRawParameterValue("output")->load()) < 0.0001f,
+            "MIDI CC leaves the host EQ parameter unchanged");
+    processor.getStateInformation(state);
+    xml = juce::AudioProcessor::getXmlFromBinary(state.getData(), static_cast<int>(state.getSize()));
+    require(xml->getChildByName("MidiCcMappings") != nullptr, "EQ project state saves MIDI assignments");
+    require(processor.acceptsMidi(), "EQ advertises MIDI input");
+}
 struct GestureListener : juce::AudioProcessorParameter::Listener {
     int begins = 0, ends = 0;
     void parameterValueChanged(int, float) override {}
@@ -293,6 +319,7 @@ int main(int argc, char** argv) {
         }
     }
     checkAnalyzerSources();
+    checkMidiCcMapping();
     checkParameterText();
     checkParameterLocks();
     processor.prepareToPlay(48000, 512);

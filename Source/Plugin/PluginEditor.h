@@ -2,6 +2,7 @@
 #include "BandPanel.h"
 #include "ResponseGraph.h"
 #include "SuiteBar.h"
+#include "MidiCcControls.h"
 // JUCE caches this background as an image, so a child's repaint does not redraw it.
 class Faceplate final : public juce::Component {
 public:
@@ -42,10 +43,11 @@ private:
     Faceplate faceplate;
     TuningFork fork;
     ui::LevelMeter meter;
-    juce::TextButton snap {"Snap to notes"}, flats {"Use flats"}, bypass {"Bypass"}, octaveDown {"- Octave"}, octaveUp {"+ Octave"};
-    juce::TextButton autoGain {"Auto gain"}, soloSelected {"Solo band"}, phaseComp {"Phase align"};
-    juce::ComboBox qMode;
-    juce::Slider output, reference, scale, dynThreshold;
+    ui::PopupSafeControl<juce::TextButton> snap {"Snap to notes"}, flats {"Use flats"}, bypass {"Bypass"};
+    ui::PopupSafeControl<juce::TextButton> octaveDown {"- Octave"}, octaveUp {"+ Octave"};
+    ui::PopupSafeControl<juce::TextButton> autoGain {"Auto gain"}, soloSelected {"Solo band"}, phaseComp {"Phase align"};
+    ui::PopupSafeControl<juce::ComboBox> qMode;
+    ui::PopupSafeControl<juce::Slider> output, reference, scale, dynThreshold;
     juce::Label selectedLabel, rangeLabel;
     ResponseGraph graph;
     PianoStrip piano;
@@ -63,6 +65,8 @@ private:
     // The parts each parameter refreshes. Bits 0 to 4 are the band panels.
     std::vector<int> refreshMasks;
     std::atomic<int> pendingRefresh {0};
+    MidiCcControlBindings midiControls;
+    std::uint32_t midiRevision = 0;
     void select(int band);
     void parameterValueChanged(int, float) override;
     void parameterGestureChanged(int, bool) override {}
