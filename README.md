@@ -4,7 +4,7 @@ A five-band equalizer with note-aware controls and a live audio analyzer.
 
 ![openTunerEQ equalizer and analyzer](docs/screenshots/preview.png)
 
-[Download the latest release](https://github.com/alanmarcero/openTunerEQ/releases/latest) · [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager/releases/latest)
+[Download the latest release](https://github.com/alanmarcero/openTunerEQ-releases/releases/latest) · [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest)
 
 ## Beta
 
@@ -39,7 +39,7 @@ Undo and redo sit in the editor bar. Cmd+Z and Shift+Cmd+Z do the same on Mac; C
 - **macOS 11 or newer:** Universal VST3, Audio Unit (AU), and standalone app.
 - **Windows x64:** VST3 and standalone app.
 
-Use [OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager/releases/latest) or download a package from the [latest release](https://github.com/alanmarcero/openTunerEQ/releases/latest).
+Use [OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest) or download a package from the [latest release](https://github.com/alanmarcero/openTunerEQ-releases/releases/latest).
 
 ## License
 
