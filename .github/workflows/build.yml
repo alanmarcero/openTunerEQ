@@ -128,7 +128,8 @@ jobs:
           git pull --rebase origin main
           git push origin HEAD:main
   release:
-    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.windows.result == 'success' && (needs.core.result == 'skipped' || needs.core.result == 'success') && (needs.macos.result == 'skipped' || needs.macos.result == 'success') }}
+    # Releases publish to the public -releases repo via ./release.sh.
+    if: false
     needs: [core, macos, windows]
     runs-on: ubuntu-latest
     permissions:
