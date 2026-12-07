@@ -11,7 +11,7 @@ public:
     using Control::Control;
 
     void mouseDown(const juce::MouseEvent& event) override {
-        popup = event.mods.isPopupMenu();
+        popup = event.mods.isPopupMenu() || event.mods.isAltDown();
         if (popup) return;
         if (event.mods.isLeftButtonDown() && this->onEditStarted) this->onEditStarted();
         Control::mouseDown(event);
@@ -24,7 +24,7 @@ public:
         popup = false;
     }
     void mouseDoubleClick(const juce::MouseEvent& event) override {
-        if (!event.mods.isPopupMenu()) Control::mouseDoubleClick(event);
+        if (!(event.mods.isPopupMenu() || event.mods.isAltDown())) Control::mouseDoubleClick(event);
     }
 
 private:

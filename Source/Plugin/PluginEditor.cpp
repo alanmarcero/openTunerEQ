@@ -4,16 +4,6 @@
 namespace {
 constexpr int designWidth = 1160, designHeight = 900;
 constexpr int allPanels = 0x1f, pianoRefresh = 1 << 5, anyRefresh = 1 << 6, everything = allPanels | pianoRefresh | anyRefresh;
-void drawPadlock(juce::Graphics& g, juce::Rectangle<float> box) {
-    g.setColour(ui::background.withAlpha(0.85f));
-    g.fillRoundedRectangle(box, 2.5f);
-    const auto cx = box.getCentreX();
-    juce::Path shackle;
-    shackle.addArc(cx - 2.3f, box.getY() + 1.5f, 4.6f, 4.6f, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi, true);
-    g.setColour(ui::copper);
-    g.strokePath(shackle, juce::PathStrokeType(1.3f));
-    g.fillRoundedRectangle(cx - 3.5f, box.getY() + 4.5f, 7.0f, 5.5f, 1.2f);
-}
 juce::String paramIdForComponent(const juce::Component& comp, const TunerProcessor& processor) {
     const auto cid = comp.getComponentID();
     if (cid.isEmpty()) return {};
@@ -25,26 +15,6 @@ juce::String paramIdForComponent(const juce::Component& comp, const TunerProcess
         return cid;
     return {};
 }
-}
-void LockOverlay::paint(juce::Graphics& g) {
-    auto* parent = getParentComponent();
-    if (parent == nullptr) return;
-    std::function<void(juce::Component&)> visit = [&](juce::Component& comp) {
-        if (&comp == this || !comp.isVisible()) return;
-        const auto paramId = paramIdForComponent(comp, processor);
-        if (paramId.isNotEmpty() && processor.isParamLocked(paramId)) {
-            const auto area = getLocalArea(&comp, comp.getLocalBounds()).toFloat();
-            float rightInset = 3.0f;
-            if (dynamic_cast<const juce::ComboBox*>(&comp) != nullptr)
-                rightInset = 18.0f;
-            else if (const auto* slider = dynamic_cast<const juce::Slider*>(&comp);
-                     slider != nullptr && slider->getTextBoxPosition() == juce::Slider::TextBoxRight)
-                rightInset = static_cast<float>(slider->getTextBoxWidth()) + 4.0f;
-            drawPadlock(g, {area.getRight() - rightInset - 11.0f, area.getY() + 2.0f, 11.0f, 12.0f});
-        }
-        for (auto* child : comp.getChildren()) visit(*child);
-    };
-    for (auto* child : parent->getChildren()) visit(*child);
 }
 Faceplate::Faceplate() : image(juce::ImageCache::getFromMemory(BinaryData::analogcyberfaceplate_png, BinaryData::analogcyberfaceplate_pngSize)) {
     setComponentID("faceplate"); setOpaque(true); setBufferedToImage(true); setInterceptsMouseClicks(false, false);
@@ -75,7 +45,6 @@ void TuningFork::paint(juce::Graphics& g) {
 }
 TunerEditor::TunerEditor(TunerProcessor& p)
     : AudioProcessorEditor(p), processor(p), fork(p), meter(p.peak, juce::Colour(0xff48f0c8)), graph(p), piano(p), suite(p),
-      lockOverlay(p), lastLockRevision(p.lockRevision.load(std::memory_order_relaxed)),
       midiControls(p.state, p.midiCc) {
     setLookAndFeel(&theme);
     addAndMakeVisible(content);
@@ -148,7 +117,6 @@ TunerEditor::TunerEditor(TunerProcessor& p)
         refreshMasks.push_back(mask);
     }
     for (auto* parameter : processor.getParameters()) parameter->addListener(this);
-    content.addAndMakeVisible(lockOverlay);
     const auto bindMidiControls = [&](auto&& bind, juce::Component& component) -> void {
         const auto id = component.getComponentID();
         if (id.isNotEmpty() && p.state.getParameter(id) != nullptr) {
@@ -174,7 +142,6 @@ void TunerEditor::select(int band) {
     processor.activeSelectedBand.store(band);
     graph.setSelected(band); piano.setSelected(band);
     for (int i = 0; i < 5; ++i) panels[static_cast<size_t>(i)]->setSelected(i == band);
-    lockOverlay.repaint();
     pendingRefresh.fetch_or(everything);
     timerCallback();
 }
@@ -182,10 +149,6 @@ void TunerEditor::select(int band) {
 void TunerEditor::timerCallback() {
     // A state load can change the selected band, and Solo follows that band.
     if (const auto band = processor.activeSelectedBand.load(); band != selected) { select(band); return; }
-    if (const auto rev = processor.lockRevision.load(std::memory_order_relaxed); rev != lastLockRevision) {
-        lastLockRevision = rev;
-        lockOverlay.repaint();
-    }
     suite.refresh();
     midiControls.refresh();
     graph.animate();
@@ -245,10 +208,9 @@ void TunerEditor::resized() {
     octaveDown.setBounds(25, 800, 90, 40); octaveUp.setBounds(123, 800, 90, 40);
     reference.setBounds(45, 846, 189, 24);
     piano.setBounds(240, 760, 896, 110);
-    lockOverlay.setBounds(content.getLocalBounds());
 }
 void TunerEditor::mouseDown(const juce::MouseEvent& e) {
-    if (!e.mods.isPopupMenu()) return;
+    if (!(e.mods.isPopupMenu() || e.mods.isAltDown())) return;
     juce::String paramId;
     juce::Component* target = nullptr;
     for (auto* c = e.eventComponent; c != nullptr && c != &content; c = c->getParentComponent()) {
@@ -267,6 +229,8 @@ void TunerEditor::mouseDown(const juce::MouseEvent& e) {
     auto* param = processor.state.getParameter(paramId);
     if (param == nullptr) return;
     juce::PopupMenu menu;
+    const bool locked = processor.isParamLocked(paramId);
+    menu.addItem(1, "Lock Param", true, locked);
     juce::PopupMenu ccMenu;
     processor.midiCc.addMenuItems(ccMenu, paramId);
     menu.addSubMenu("MIDI CC", ccMenu);
@@ -274,29 +238,16 @@ void TunerEditor::mouseDown(const juce::MouseEvent& e) {
     std::vector<float> valueItems;
     processor.midiCc.addValueMenuItems(valueMenu, paramId, valueItems);
     menu.addSubMenu("Value", valueMenu);
-    const bool locked = processor.isParamLocked(paramId);
-    menu.addItem(1, (locked ? "Unlock " : "Lock ") + param->getName(64));
-    if (processor.hasLockedParams()) {
-        menu.addSeparator();
-        menu.addItem(2, "Unlock all parameters");
-    }
     juce::Component::SafePointer<TunerEditor> safe(this);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(target),
                        [safe, paramId, values = std::move(valueItems)](int choice) {
                            if (safe == nullptr) return;
                            if (choice == 1) {
                                safe->processor.setParamLocked(paramId, !safe->processor.isParamLocked(paramId));
-                               safe->lockOverlay.repaint();
-                               return;
-                           }
-                           if (choice == 2) {
-                               safe->processor.unlockAllParams();
-                               safe->lockOverlay.repaint();
                                return;
                            }
                            if (!safe->processor.midiCc.applyMenuItem(paramId, choice))
                                safe->processor.midiCc.applyValueMenuItem(paramId, choice, values);
-                           safe->lockOverlay.repaint();
                        });
 }
 bool TunerEditor::keyPressed(const juce::KeyPress& key) {

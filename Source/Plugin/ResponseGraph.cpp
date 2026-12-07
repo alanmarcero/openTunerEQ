@@ -296,8 +296,9 @@ int ResponseGraph::nodeAt(juce::Point<float> position) const {
 }
 void ResponseGraph::mouseDown(const juce::MouseEvent& e) {
     endGesture();
-    if (e.mods.isPopupMenu()) {
-        const auto band = nodeAt(e.position);
+    const int hitNode = nodeAt(e.position);
+    if (e.mods.isPopupMenu() || (e.mods.isAltDown() && hitNode >= 0)) {
+        const auto band = hitNode;
         if (band < 0) return;
         selected = band; if (onSelect) onSelect(selected);
         const auto b = processor.readSettings().bands[static_cast<size_t>(band)];
@@ -305,12 +306,16 @@ void ResponseGraph::mouseDown(const juce::MouseEvent& e) {
         if (ote::usesGain(b.shape)) ids.push_back(params::bandId(band, "gain"));
         if (ote::usesQ(b)) ids.push_back(params::bandId(band, "q"));
         juce::PopupMenu menu;
+        juce::PopupMenu lockSub;
         std::vector<std::vector<float>> valueItems(ids.size());
         int itemId = 1;
         for (const auto& id : ids) {
             if (auto* param = processor.state.getParameter(id)) {
                 const bool locked = processor.isParamLocked(id);
-                menu.addItem(itemId, (locked ? "Unlock " : "Lock ") + param->getName(64));
+                if (ids.size() == 1)
+                    menu.addItem(itemId, "Lock Param", true, locked);
+                else
+                    lockSub.addItem(itemId, param->getName(64), true, locked);
                 juce::PopupMenu ccMenu;
                 processor.midiCc.addMenuItems(ccMenu, id, 10000 + 129 * (itemId - 1));
                 menu.addSubMenu(param->getName(64) + " MIDI CC", ccMenu);
@@ -321,15 +326,12 @@ void ResponseGraph::mouseDown(const juce::MouseEvent& e) {
             }
             ++itemId;
         }
-        const int unlockAllId = itemId;
-        if (processor.hasLockedParams()) {
-            menu.addSeparator();
-            menu.addItem(unlockAllId, "Unlock all parameters");
-        }
+        if (ids.size() > 1)
+            menu.addSubMenu("Lock Param", lockSub);
         juce::Component::SafePointer<ResponseGraph> safe(this);
         const auto screenPos = e.getScreenPosition();
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea({screenPos.x, screenPos.y, 1, 1}),
-                           [safe, ids, unlockAllId, values = std::move(valueItems)](int choice) {
+                           [safe, ids, values = std::move(valueItems)](int choice) {
                                if (safe == nullptr || choice <= 0) return;
                                if (choice >= 20000) {
                                    const auto index = static_cast<size_t>((choice - 20000) / 100);
@@ -343,10 +345,6 @@ void ResponseGraph::mouseDown(const juce::MouseEvent& e) {
                                    if (index < ids.size())
                                        safe->processor.midiCc.applyMenuItem(ids[index], choice,
                                                                             10000 + 129 * static_cast<int>(index));
-                                   return;
-                               }
-                               if (choice == unlockAllId) {
-                                   safe->processor.unlockAllParams();
                                    return;
                                }
                                if (choice <= static_cast<int>(ids.size())) {
@@ -477,12 +475,12 @@ int PianoStrip::noteAt(juce::Point<float> pos) const {
 }
 // A click maps to the keys as last painted.
 void PianoStrip::mouseDown(const juce::MouseEvent& e) {
-    if (e.mods.isPopupMenu()) return;
+    if (e.mods.isPopupMenu() || e.mods.isAltDown()) return;
     const int midi = noteAt(e.position);
     if (midi >= 0 && onNote) { lastDraggedNote = midi; onNote(midi); }
 }
 void PianoStrip::mouseDrag(const juce::MouseEvent& e) {
-    if (e.mods.isPopupMenu()) return;
+    if (e.mods.isPopupMenu() || e.mods.isAltDown()) return;
     const int midi = noteAt(e.position);
     if (midi >= 0 && midi != lastDraggedNote && onNote) { lastDraggedNote = midi; onNote(midi); }
 }
