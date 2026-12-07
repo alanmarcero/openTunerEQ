@@ -305,6 +305,7 @@ void ResponseGraph::mouseDown(const juce::MouseEvent& e) {
         if (ote::usesGain(b.shape)) ids.push_back(params::bandId(band, "gain"));
         if (ote::usesQ(b)) ids.push_back(params::bandId(band, "q"));
         juce::PopupMenu menu;
+        std::vector<std::vector<float>> valueItems(ids.size());
         int itemId = 1;
         for (const auto& id : ids) {
             if (auto* param = processor.state.getParameter(id)) {
@@ -313,6 +314,10 @@ void ResponseGraph::mouseDown(const juce::MouseEvent& e) {
                 juce::PopupMenu ccMenu;
                 processor.midiCc.addMenuItems(ccMenu, id, 10000 + 129 * (itemId - 1));
                 menu.addSubMenu(param->getName(64) + " MIDI CC", ccMenu);
+                juce::PopupMenu valMenu;
+                processor.midiCc.addValueMenuItems(valMenu, id, valueItems[static_cast<size_t>(itemId - 1)],
+                                                   20000 + 100 * (itemId - 1));
+                menu.addSubMenu(param->getName(64) + " Value", valMenu);
             }
             ++itemId;
         }
@@ -324,14 +329,27 @@ void ResponseGraph::mouseDown(const juce::MouseEvent& e) {
         juce::Component::SafePointer<ResponseGraph> safe(this);
         const auto screenPos = e.getScreenPosition();
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea({screenPos.x, screenPos.y, 1, 1}),
-                           [safe, ids, unlockAllId](int choice) {
+                           [safe, ids, unlockAllId, values = std::move(valueItems)](int choice) {
                                if (safe == nullptr || choice <= 0) return;
-                               for (size_t index = 0; index < ids.size(); ++index)
-                                   if (safe->processor.midiCc.applyMenuItem(ids[index], choice,
-                                                                           10000 + 129 * static_cast<int>(index)))
-                                       return;
-                               if (choice == unlockAllId) safe->processor.unlockAllParams();
-                               else if (choice <= static_cast<int>(ids.size())) {
+                               if (choice >= 20000) {
+                                   const auto index = static_cast<size_t>((choice - 20000) / 100);
+                                   if (index < ids.size())
+                                       safe->processor.midiCc.applyValueMenuItem(ids[index], choice, values[index],
+                                                                                 20000 + 100 * static_cast<int>(index));
+                                   return;
+                               }
+                               if (choice >= 10000) {
+                                   const auto index = static_cast<size_t>((choice - 10000) / 129);
+                                   if (index < ids.size())
+                                       safe->processor.midiCc.applyMenuItem(ids[index], choice,
+                                                                            10000 + 129 * static_cast<int>(index));
+                                   return;
+                               }
+                               if (choice == unlockAllId) {
+                                   safe->processor.unlockAllParams();
+                                   return;
+                               }
+                               if (choice <= static_cast<int>(ids.size())) {
                                    const auto& id = ids[static_cast<size_t>(choice - 1)];
                                    safe->processor.setParamLocked(id, !safe->processor.isParamLocked(id));
                                }

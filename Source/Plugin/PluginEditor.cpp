@@ -270,6 +270,10 @@ void TunerEditor::mouseDown(const juce::MouseEvent& e) {
     juce::PopupMenu ccMenu;
     processor.midiCc.addMenuItems(ccMenu, paramId);
     menu.addSubMenu("MIDI CC", ccMenu);
+    juce::PopupMenu valueMenu;
+    std::vector<float> valueItems;
+    processor.midiCc.addValueMenuItems(valueMenu, paramId, valueItems);
+    menu.addSubMenu("Value", valueMenu);
     const bool locked = processor.isParamLocked(paramId);
     menu.addItem(1, (locked ? "Unlock " : "Lock ") + param->getName(64));
     if (processor.hasLockedParams()) {
@@ -278,11 +282,20 @@ void TunerEditor::mouseDown(const juce::MouseEvent& e) {
     }
     juce::Component::SafePointer<TunerEditor> safe(this);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(target),
-                       [safe, paramId](int choice) {
+                       [safe, paramId, values = std::move(valueItems)](int choice) {
                            if (safe == nullptr) return;
-                           if (choice == 1) safe->processor.setParamLocked(paramId, !safe->processor.isParamLocked(paramId));
-                           else if (choice == 2) safe->processor.unlockAllParams();
-                           else safe->processor.midiCc.applyMenuItem(paramId, choice);
+                           if (choice == 1) {
+                               safe->processor.setParamLocked(paramId, !safe->processor.isParamLocked(paramId));
+                               safe->lockOverlay.repaint();
+                               return;
+                           }
+                           if (choice == 2) {
+                               safe->processor.unlockAllParams();
+                               safe->lockOverlay.repaint();
+                               return;
+                           }
+                           if (!safe->processor.midiCc.applyMenuItem(paramId, choice))
+                               safe->processor.midiCc.applyValueMenuItem(paramId, choice, values);
                            safe->lockOverlay.repaint();
                        });
 }
