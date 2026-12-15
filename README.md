@@ -1,46 +1,59 @@
 # openTunerEQ
 
-A five-band equalizer with note-aware controls and a live audio analyzer.
+Five-band equalizer with note-snapped frequency controls, a Vicanek matched analog filter engine, per-band dynamic EQ and drive, and a live audio analyzer.
 
-![openTunerEQ equalizer and analyzer](docs/screenshots/preview.png)
+[Download latest release](https://github.com/alanmarcero/openTunerEQ-releases/releases/latest) | [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest) | [All plugins](https://alanmarcero.com/plugins)
 
-[Download the latest release](https://github.com/alanmarcero/openTunerEQ-releases/releases/latest) · [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest)
+![openTunerEQ main editor and live spectrum analyzer](docs/screenshots/preview.png)
 
-## Beta
+## Features
 
-All of these plugins are in beta. The macOS and Linux builds are not up to date, so the Windows build is the one to use for now. A plugin can change dramatically from one release to the next, but the goal is for each one to keep getting better.
+- Five independent bands with enable toggle, frequency (20 Hz to 20 kHz), gain (-24 to +24 dB), Q (0.1 to 18), filter shape, channel placement, dynamic range (-24 to +24 dB), and drive (0% to 100%).
+- Seven filter shapes per band: Bell, Low shelf, High shelf, High pass, Low pass, Notch, and Band pass. High-pass and low-pass filters offer 12, 24, 48, and 96 dB/oct slopes.
+- Vicanek matched second-order digital filter design keeps high-frequency magnitude responses aligned with their analog prototypes near Nyquist, with selectable Symmetric Q, Constant Q, and Proportional Q laws on Bell bands.
+- Per-band stereo placement on Stereo, Left, Right, Mid, or Side. Optional Phase align inserts an all-pass companion network on the untouched channel for one-sided cuts.
+- Note snapping locks band frequencies to 12-tone equal temperament semitones (with adjustable A4 reference from 400.0 to 480.0 Hz, sharp or flat spelling, semitone stepping, and an interactive piano strip). Turning Snap to notes off allows free frequency tuning while still displaying the nearest note and cents offset.
+- Global EQ gain scale (0% to 200%), K-weighted auto-gain compensation, selected-band solo monitoring, dynamic threshold (-60 to 0 dB), output trim (-24 to +12 dB), and global bypass with zero added latency.
+- Real-time analyzer with Spectrum, Bars, and Spectrogram styles, Before EQ or After EQ source selection, Freeze toggle, Slow (24 dB/s) / Medium (48 dB/s) / Fast (96 dB/s) release, and 0 / 3 / 4.5 / 6 dB/oct tilt.
+- Interactive response graph: drag nodes for frequency and gain (hold Shift for fine moves), scroll to adjust Q, double-click to bypass a band, and Alt/Option-click to move the selected band.
+- Workflow suite bar with Undo/Redo (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z), A/B comparison slots with copy controls (A to B, B to A), per-parameter right-click MIDI CC mapping, and 11 factory presets plus user preset storage in `Documents/Alan Marcero/openTunerEQ/Presets`.
 
-The tuning fork in the header pulses on host quarter notes and holds when the host stops. In standalone mode it follows a 120 BPM sample clock.
+## Screenshots
 
-## Equalizer
+Shaped multi-band curve with a dashed Side (`S`) band response and Bars analyzer mode selected:
 
-Each band has its own enable switch, frequency, gain, Q, filter shape, and channel placement. Choose Bell, Low shelf, High shelf, High pass, Low pass, Notch, or Band pass. Frequency covers 20 Hz to 20 kHz, with a lower maximum at low sample rates. Gain covers ±24 dB, and Q covers 0.1 to 18. High-pass and low-pass slopes are 12, 24, 48, or 96 dB per octave.
+![openTunerEQ shaped EQ curve with side placement](assets/native-ui-bars.png)
 
-Place a band on Stereo, Left, Right, Mid, or Side. Stereo is the default, so older sessions sound the same. Left and Right leave the other channel alone. Mid and Side use a level-matched encode: a centered signal is unchanged when the band is flat, a Side high-pass keeps bass in the middle, and a Mid boost stays out of the sides. On the graph, those curves are dashed and marked L, R, M, or S. The white sum is the stereo bands only.
+## Formats and platforms
 
-Turn on **Snap to notes** to tune bands to semitones, including host automation. Set the A4 reference from 400 to 480 Hz to match your tuning. Choose a note and octave, or step one semitone at a time. Display notes as sharps or flats. Turn snapping off for free tuning; the display still shows the nearest note and cents.
+| Platform | CMake targets | Prebuilt GitHub release |
+| --- | --- | --- |
+| Windows x64 | VST3, Standalone | `openTunerEQ-Windows-x64.zip` |
+| macOS 11+ | VST3, Audio Unit (AU), Standalone | Build from source |
+| Linux | VST3, Standalone | Build from source |
 
-Right-click a parameter and choose **MIDI CC** to assign or clear a controller. Assignments are saved with the project.
+All plugins in this suite are in beta. macOS and Linux release builds are not kept up to date yet, so the Windows x64 build is the current prebuilt download. Features and UI layouts can change between releases.
 
-Drag a band on the graph to change frequency and gain, and hold Shift for fine moves. Scroll over a band to change its Q. Double-click a band to bypass it. Hover to read frequency and note. With the analyzer on, the graph also shows audio level. Alt/Option-click to move the selected band to that frequency; turn snapping off for exact placement.
+Mono and stereo channel layouts are supported with 0 samples of reported latency.
 
-## Analyzer
+## Build from source
 
-Choose Spectrum, Bars, or Spectrogram. View audio before or after the EQ, freeze the display, set Slow, Medium, or Fast falloff, and tilt the spectrum by 0, 3, 4.5, or 6 dB per octave. The editor saves these display settings with your session.
+Requires CMake 3.22 or newer and a C++20 compiler. CMake fetches JUCE 8.0.9 automatically via `FetchContent`.
 
-Output trim ranges from −24 to +12 dB. Global bypass includes output trim. The EQ supports mono and stereo and adds no latency.
+```sh
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
 
-The factory bank has eleven starting points: Flat, Low-end cleanup, Kick punch, Vocal presence, Hat air, Off-beat notch, Side high-pass, Mid focus, Warm lows, Harshness tame, and Side air. They appear in the editor and in the DAW program list. Flat is the default.
+To build only the DSP core library and unit tests without JUCE:
 
-Undo and redo sit in the editor bar. Cmd+Z and Shift+Cmd+Z do the same on Mac; Ctrl+Z and Shift+Ctrl+Z do it on Windows and Linux. A drag that moves frequency and gain is one undo step. A and B are two full copies of the plugin state. Click A or B to switch, and use A to B or B to A to copy one onto the other. Each slot keeps its own undo history, and a copy clears the history of the slot it replaces. Save, rename, and delete your own presets in Documents/Alan Marcero/openTunerEQ/Presets. To replace or delete a preset, click Replace? or Delete? a second time within 3 seconds. Search the list, and mark favorites. The arrows beside the preset name step through the list, and a * after the name marks edits since the preset loaded. Factory presets stay read-only.
-
-## Formats
-
-- **macOS 11 or newer:** Universal VST3, Audio Unit (AU), and standalone app.
-- **Windows x64:** VST3 and standalone app.
-
-Use [OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest) or download a package from the [latest release](https://github.com/alanmarcero/openTunerEQ-releases/releases/latest).
+```sh
+cmake -B build-core -DCMAKE_BUILD_TYPE=Release -DOTE_BUILD_PLUGIN=OFF
+cmake --build build-core --parallel
+ctest --test-dir build-core --output-on-failure
+```
 
 ## License
 
-AGPL-3.0. See [LICENSE](LICENSE) for terms.
+GNU Affero General Public License v3.0 (AGPL-3.0). See [LICENSE](LICENSE) for full terms. JUCE remains under its own license.
