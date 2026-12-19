@@ -347,6 +347,48 @@ int main() {
         check(responseDb(boostBell, 48000.0, 1122.46) > responseDb(constantBell, 48000.0, 1122.46)
               && responseDb(constantBell, 48000.0, 1122.46) > responseDb(propBell, 48000.0, 1122.46),
               "Q modes order boost width from warm symmetric to constant to proportional");
+
+        const auto maxRootRadius = [](double c0, double c1, double c2) {
+            const std::complex<double> disc = std::sqrt(std::complex<double>(c1 * c1 - 4.0 * c0 * c2, 0.0));
+            return std::max(std::abs((-c1 + disc) / (2.0 * c0)), std::abs((-c1 - disc) / (2.0 * c0)));
+        };
+        const auto svfGainDb = [](const Coefficients& c, double rate, double hz) {
+            Biquad filter;
+            filter.coefficients = c;
+            const int settle = 4096, measure = 4096;
+            std::complex<double> fundamental, input;
+            for (int i = 0; i < settle + measure; ++i) {
+                const auto phase = 2.0 * std::numbers::pi * hz * i / rate;
+                const auto sample = std::sin(phase);
+                const auto out = filter.process(sample);
+                if (i >= settle) {
+                    const auto twiddle = std::polar(1.0, -phase);
+                    fundamental += out * twiddle;
+                    input += sample * twiddle;
+                }
+            }
+            return 20.0 * std::log10(std::max(1.0e-15, std::abs(fundamental) / std::abs(input)));
+        };
+        struct BellCutCase { double rate, hz, q; };
+        for (const auto& tc : {BellCutCase{44100.0, 16000.0, 0.7071}, BellCutCase{48000.0, 16000.0, 0.7071},
+                               BellCutCase{48000.0, 19912.0, 1.0}, BellCutCase{8000.0, 3920.0, 4.0},
+                               BellCutCase{8000.0, 3920.0, 0.5}, BellCutCase{44100.0, 21500.0, 4.0}}) {
+            for (auto mode : {QMode::Symmetric, QMode::Constant, QMode::Proportional}) {
+                BandSettings nyqCut;
+                nyqCut.shape = Shape::Bell;
+                nyqCut.frequency = tc.hz;
+                nyqCut.gainDb = -24.0;
+                nyqCut.q = tc.q;
+                nyqCut.qMode = mode;
+                const auto fc = effectiveFrequency(tc.hz, false, tc.rate, standardPitch);
+                const auto c = designFilter(nyqCut, tc.rate).stages[0];
+                check(maxRootRadius(1.0, c.a1, c.a2) < 1.0, "matched bell cut poles stay inside the unit circle");
+                check(maxRootRadius(c.b0, c.b1, c.b2) < 1.0, "matched bell cut zeros stay minimum-phase");
+                near(responseDb(nyqCut, tc.rate, fc), -24.0, 0.01, "matched bell cut near Nyquist hits target fc gain");
+                near(svfGainDb(c, tc.rate, fc), responseDb(nyqCut, tc.rate, fc), 0.01, "matched bell cut SVF matches DF at fc");
+                near(svfGainDb(c, tc.rate, fc * 0.5), responseDb(nyqCut, tc.rate, fc * 0.5), 0.01, "matched bell cut SVF matches DF at fc/2");
+            }
+        }
     }
     {
         BandSettings lp12;
@@ -442,28 +484,78 @@ int main() {
         near(dynamicDb(6, 1000, 0.5f), 6, 1.0, "dynamic band enhances upward above threshold");
     }
     {
-        Settings morph = isolated();
-        morph.snap = false;
-        morph.bands[0].frequency = 40; morph.bands[0].gainDb = 6;
-        Equalizer eq;
-        eq.prepare(48000); eq.setSettings(morph, true);
-        std::vector<float> left(48000), right(48000);
-        sine(left, right, 40, 0.2f, 0);
-        float* channels[] = {left.data(), right.data()};
-        eq.process(channels, 2, 24000);
-        morph.bands[0].shape = Shape::LowShelf;
-        eq.setSettings(morph);
-        float* rest[] = {left.data() + 24000, right.data() + 24000};
-        eq.process(rest, 2, 24000);
-        Equalizer settledShelf;
-        settledShelf.prepare(48000); settledShelf.setSettings(morph, true);
-        std::vector<float> refLeft(48000), refRight(48000);
-        sine(refLeft, refRight, 40, 0.2f, 0);
-        float* refChannels[] = {refLeft.data(), refRight.data()};
-        settledShelf.process(refChannels, 2, 48000);
-        double worst = 0;
-        for (size_t i = 24000; i < 30000; ++i) worst = std::max(worst, std::abs(static_cast<double>(left[i]) - refLeft[i]));
-        check(worst < 0.1, "primed equal-power topology crossfade lands on the settled new shape");
+        const auto checkMorph = [&](const Settings& from, const Settings& to, double toneHz, int settleOffset,
+                                    const Settings* mid = nullptr, int midFrame = 0) {
+            constexpr int total = 48000, switchAt = 24000, fadeSamples = 480;
+            Equalizer eq, refOld, refNew;
+            eq.prepare(48000); eq.setSettings(from, true);
+            refOld.prepare(48000); refOld.setSettings(from, true);
+            const auto& finalSettings = mid ? *mid : to;
+            refNew.prepare(48000); refNew.setSettings(finalSettings, true);
+            std::vector<float> left(total), right(total), oldLeft(total), oldRight(total), refLeft(total), refRight(total);
+            sine(left, right, toneHz, 0.2f, 0);
+            oldLeft = refLeft = left; oldRight = refRight = right;
+            float* oldChannels[] = {oldLeft.data(), oldRight.data()};
+            refOld.process(oldChannels, 2, total);
+            float* refChannels[] = {refLeft.data(), refRight.data()};
+            refNew.process(refChannels, 2, total);
+
+            float* channels[] = {left.data(), right.data()};
+            eq.process(channels, 2, switchAt);
+            eq.setSettings(to);
+            if (mid) {
+                float* part1[] = {left.data() + switchAt, right.data() + switchAt};
+                eq.process(part1, 2, midFrame);
+                eq.setSettings(*mid);
+                float* part2[] = {left.data() + switchAt + midFrame, right.data() + switchAt + midFrame};
+                eq.process(part2, 2, total - switchAt - midFrame);
+            } else {
+                float* rest[] = {left.data() + switchAt, right.data() + switchAt};
+                eq.process(rest, 2, total - switchAt);
+            }
+
+            double normalStep = 0, morphStep = 0;
+            for (int i = switchAt - 2000; i < switchAt; ++i)
+                normalStep = std::max(normalStep, std::abs(static_cast<double>(left[static_cast<size_t>(i)]) - left[static_cast<size_t>(i - 1)]));
+            for (int i = switchAt; i < switchAt + settleOffset + fadeSamples; ++i)
+                morphStep = std::max(morphStep, std::abs(static_cast<double>(left[static_cast<size_t>(i)]) - left[static_cast<size_t>(i - 1)]));
+            check(morphStep < normalStep * 1.5, "topology crossfade keeps sample-to-sample continuity");
+            double primeErr = 0;
+            for (int i = switchAt; i < switchAt + fadeSamples; ++i)
+                primeErr = std::max(primeErr, std::abs(static_cast<double>(left[static_cast<size_t>(i)]) - oldLeft[static_cast<size_t>(i)]));
+            check(primeErr < 1.0e-5, "active bank stays on the old topology during priming");
+            double worst = 0;
+            for (int i = switchAt + settleOffset; i < switchAt + settleOffset + 6000; ++i)
+                worst = std::max(worst, std::abs(static_cast<double>(left[static_cast<size_t>(i)]) - refLeft[static_cast<size_t>(i)]));
+            check(worst < 0.01, "primed equal-power topology crossfade lands on the settled new shape");
+        };
+
+        Settings morphFrom = isolated();
+        morphFrom.snap = false;
+        morphFrom.bands[0].frequency = 40; morphFrom.bands[0].gainDb = 6;
+        Settings morphTo = morphFrom;
+        morphTo.bands[0].shape = Shape::LowShelf;
+        checkMorph(morphFrom, morphTo, 40, 2 * 480);
+
+        Settings bellHot = isolated();
+        bellHot.snap = false;
+        bellHot.bands[0].frequency = 100; bellHot.bands[0].gainDb = 18; bellHot.bands[0].q = 4;
+        Settings hp12 = bellHot;
+        hp12.bands[0].shape = Shape::HighPass; hp12.bands[0].slope = 12;
+        checkMorph(bellHot, hp12, 100, 6000);
+
+        Settings hp96 = hp12;
+        hp96.bands[0].slope = 96;
+        checkMorph(hp12, hp96, 100, 6000);
+
+        Settings rapidMid = isolated();
+        rapidMid.snap = false;
+        rapidMid.bands[0].frequency = 100; rapidMid.bands[0].gainDb = 6; rapidMid.bands[0].q = 2;
+        Settings rapidFirst = rapidMid;
+        rapidFirst.bands[0].shape = Shape::LowShelf;
+        Settings rapidSecond = rapidMid;
+        rapidSecond.bands[0].shape = Shape::HighPass; rapidSecond.bands[0].slope = 48;
+        checkMorph(rapidMid, rapidFirst, 100, 6 * 480, &rapidSecond, 200);
 
         Settings shelf = isolated();
         shelf.bands[0].shape = Shape::LowShelf; shelf.bands[0].gainDb = 6;
@@ -502,6 +594,34 @@ int main() {
         const auto driven = secondHarmonicDb(1);
         check(driven > -50, "driven band adds asymmetric second harmonic");
         check(driven < -10, "driven band saturation stays musical");
+
+        for (double driveRate : {8000.0, 48000.0, 192000.0}) {
+            Settings driven = isolated();
+            driven.snap = false;
+            driven.bands[0].gainDb = 12; driven.bands[0].drive = 1.0;
+            Equalizer eq;
+            eq.prepare(driveRate); eq.setSettings(driven, true);
+            const int total = static_cast<int>(2.0 * driveRate);
+            const int half = total / 2;
+            std::vector<float> left(static_cast<size_t>(total)), right(static_cast<size_t>(total));
+            for (int i = 0; i < total; ++i)
+                left[static_cast<size_t>(i)] = right[static_cast<size_t>(i)] = static_cast<float>(0.25 * std::sin(2.0 * std::numbers::pi * 1000.0 * i / driveRate));
+            float* channels[] = {left.data(), right.data()};
+            eq.process(channels, 2, total);
+            double sum = 0.0;
+            std::complex<double> fundamental, harmonic;
+            for (int i = half; i < total; ++i) {
+                const auto sample = static_cast<double>(left[static_cast<size_t>(i)]);
+                const auto phase = 2.0 * std::numbers::pi * 1000.0 * i / driveRate;
+                sum += sample;
+                fundamental += sample * std::polar(1.0, -phase);
+                harmonic += sample * std::polar(1.0, -2.0 * phase);
+            }
+            const auto meanDc = sum / (total - half);
+            const auto h2Db = 20.0 * std::log10(std::abs(harmonic) / std::abs(fundamental));
+            check(std::abs(meanDc) < 1.0e-4, "drive DC blocker removes rectified DC offset");
+            check(h2Db > -50.0 && h2Db < -10.0, "drive DC blocker preserves even harmonics");
+        }
     }
     {
         auto hot = [&](float amplitude, double outputDb) {
@@ -561,6 +681,37 @@ int main() {
         check(audibleBand(soloed, 2).shape == Shape::Bell && audibleBand(soloed, 0).enabled, "without solo every band plays as set");
         check(std::isfinite(noteFrequency(69, 0.0)) && noteFrequency(69, 0.0) > 0.0, "non-positive A4 reference falls back safely");
         check(std::isfinite(frequencyNote(440.0, -440.0)), "negative A4 reference avoids NaN");
+    }
+    {
+        Settings guarded = isolated();
+        guarded.snap = false;
+        guarded.bands[0].gainDb = 6;
+        guarded.bands[0].dynamicDb = -12;
+        guarded.bands[0].drive = 1.0;
+        guarded.dynamicThresholdDb = -30;
+        guarded.autoGain = true;
+        Equalizer eq;
+        eq.prepare(48000); eq.setSettings(guarded, true);
+        std::vector<float> left(4096), right(4096);
+        float* channels[] = {left.data(), right.data()};
+        sine(left, right, 1000, 0.2f, 0);
+        eq.process(channels, 2, 1024);
+        left[0] = std::numeric_limits<float>::quiet_NaN();
+        right[0] = std::numeric_limits<float>::infinity();
+        left[1] = -std::numeric_limits<float>::infinity();
+        right[1] = std::numeric_limits<float>::quiet_NaN();
+        eq.process(channels, 2, 4);
+        for (int i = 0; i < 4; ++i) check(std::isfinite(left[static_cast<size_t>(i)]) && std::isfinite(right[static_cast<size_t>(i)]), "non-finite input yields finite output");
+        sine(left, right, 1000, 0.2f, 0);
+        eq.process(channels, 2, 4096);
+        for (int i = 0; i < 4096; ++i) check(std::isfinite(left[static_cast<size_t>(i)]) && std::isfinite(right[static_cast<size_t>(i)]), "EQ recovers finite audio after NaN/Inf");
+        check(std::isfinite(eq.dynamicGainDb(0)) && std::isfinite(eq.detectorLevel(0)) && eq.detectorLevel(0) > 0.01, "dynamic detector stays finite and active after NaN/Inf");
+        check(rmsFrom(left, 2048) > 0.05, "EQ resumes normal signal level after NaN/Inf");
+        for (int block = 0; block < 6; ++block) {
+            std::fill(left.begin(), left.end(), 0.0f); std::fill(right.begin(), right.end(), 0.0f);
+            eq.process(channels, 2, 4096);
+        }
+        check(std::isfinite(eq.dynamicGainDb(0)) && std::isfinite(eq.detectorLevel(0)) && eq.detectorLevel(0) < 0.01, "dynamic detector decays cleanly in silence after NaN/Inf");
     }
     std::cout << "PASS: " << checks << " checks\n";
 }

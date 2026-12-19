@@ -12,6 +12,12 @@ double approach(double value, double target, double step) noexcept {
 bool topologyDiffers(const BandSettings& a, const BandSettings& b) noexcept {
     return a.shape != b.shape || (isCut(a.shape) && a.slope != b.slope) || a.compensatePhase != b.compensatePhase;
 }
+BandSettings withTopology(BandSettings target, const BandSettings& topology) noexcept {
+    target.shape = topology.shape;
+    target.slope = topology.slope;
+    target.compensatePhase = topology.compensatePhase;
+    return target;
+}
 double logCosh(double u) noexcept {
     const auto magnitude = std::abs(u);
     return magnitude + std::log1p(std::exp(-2.0 * magnitude)) - std::numbers::ln2;
@@ -183,6 +189,7 @@ void Equalizer::prepare(double sampleRate) noexcept {
             channel[1].reset(); channel[1].coefficients = rlb;
         }
     loudnessSmoothing = 1.0 - std::exp(-1.0 / (0.4 * rate));
+    dcBlockCoeff = std::exp(-2.0 * std::numbers::pi * 5.0 / rate);
     dynamicAttack = 1.0 - std::exp(-1.0 / (0.005 * rate));
     dynamicRelease = 1.0 - std::exp(-1.0 / (0.12 * rate));
     inputPower = outputPower = 0;
@@ -238,8 +245,9 @@ void Equalizer::updateFilters() noexcept {
             next.reset(); next.update(target, rate, 0);
             band.remaining = band.priming = fadeSamples;
         }
-        active.update(target, rate, smooth);
-        if (band.remaining > 0) next.update(target, rate, smooth);
+        const auto fading = band.remaining > 0;
+        active.update(fading ? withTopology(target, active.current) : target, rate, smooth);
+        if (fading) next.update(withTopology(target, next.current), rate, smooth);
     }
 }
 double Equalizer::dynamicGainDb(size_t band) const noexcept { return bands[band].dynamicGainDb; }
@@ -255,9 +263,14 @@ void Equalizer::process(float* const* channels, int channelCount, int samples) n
         outputGain += (targetOutput - outputGain) * gainSmoothing;
         bypassWet = approach(bypassWet, bypass ? 0 : 1, fadeStep);
         std::array<double, 2> dry {}, wet {};
-        for (int c = 0; c < channelCount; ++c) dry[static_cast<size_t>(c)] = wet[static_cast<size_t>(c)] = channels[c][frame];
+        for (int c = 0; c < channelCount; ++c) {
+            const double sample = channels[c][frame];
+            dry[static_cast<size_t>(c)] = wet[static_cast<size_t>(c)] = std::isfinite(sample) ? sample : 0.0;
+        }
         for (auto& band : bands) {
             if (!band.target.enabled && band.wet == 0.0 && band.remaining == 0) {
+                band.driveDcX = {};
+                band.driveDcY = {};
                 continue;
             }
             band.wet = approach(band.wet, band.target.enabled ? 1 : 0, fadeStep);
@@ -271,8 +284,17 @@ void Equalizer::process(float* const* channels, int channelCount, int samples) n
                     const auto next = (band.banks[static_cast<size_t>(1 - band.active)].*path)(input, channel);
                     if (band.priming == 0) filtered = std::cos(blend) * filtered + std::sin(blend) * next;
                 }
-                if (path == &Bank::process && band.target.drive > 0.0 && usesGain(band.target.shape))
-                    filtered = input + saturate(filtered - input, band.driveHistory[static_cast<size_t>(channel)], band.target.drive);
+                const auto ch = static_cast<size_t>(channel);
+                const auto driveActive = path == &Bank::process && band.target.drive > 0.0 && usesGain(band.target.shape);
+                if (driveActive) {
+                    const auto sat = saturate(filtered - input, band.driveHistory[ch], band.target.drive);
+                    auto dc = sat - band.driveDcX[ch] + dcBlockCoeff * band.driveDcY[ch];
+                    if (std::abs(dc) < 1.0e-30) dc = 0.0;
+                    band.driveDcX[ch] = sat;
+                    band.driveDcY[ch] = dc;
+                    filtered = input + dc;
+                }
+                if (path == &Bank::process && !driveActive) band.driveDcX[ch] = band.driveDcY[ch] = 0.0;
                 return input + wetMix * (filtered - input);
             };
             auto shaped = [&](double input, int channel) { return through(&Bank::process, input, channel); };

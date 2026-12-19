@@ -59,12 +59,16 @@ MatchedPoles makeMatchedPoles(double poleQ, double w0) noexcept {
 // transform instead squeezes every response into 0..Nyquist, so bells narrow and lean near the top.
 Coefficients makeMatchedSection(Shape shape, double hz, double gainDb, double q, QMode qMode, double rate) noexcept {
     using Complex = std::complex<double>;
-    const auto a = std::pow(10.0, gainDb / 40.0);
+    const bool invert = shape == Shape::Bell && gainDb < 0.0;
+    const auto rawA = std::pow(10.0, gainDb / 40.0);
     double poleQ = q;
     if (shape == Shape::Bell) {
-        if (qMode == QMode::Symmetric) poleQ = q / std::sqrt(a);
-        if (qMode == QMode::Proportional) poleQ = q * std::sqrt(std::max(a, 1.0 / a));
+        if (qMode == QMode::Symmetric) poleQ = q / std::sqrt(rawA);
+        if (qMode == QMode::Proportional) poleQ = q * std::sqrt(std::max(rawA, 1.0 / rawA));
     }
+    // Invert the matched boost prototype for Bell cuts so the 3-point discriminant stays non-negative near Nyquist.
+    const auto a = invert ? 1.0 / rawA : rawA;
+    if (invert) poleQ /= rawA * rawA;
     const auto analogPowerAt = [&](double frequency) {
         const Complex s(0.0, frequency / hz);
         const auto denominator = s * s + s / poleQ + 1.0;
@@ -102,6 +106,7 @@ Coefficients makeMatchedSection(Shape shape, double hz, double gainDb, double q,
     const auto b0 = 0.5 * (w + std::sqrt(std::max(0.0, w * w + B2)));
     const auto b1 = 0.5 * (rootB0 - rootB1);
     const auto b2 = b0 > 0 ? -B2 / (4 * b0) : 0.0;
+    if (invert) return directForm(1.0 / b0, poles.a1 / b0, poles.a2 / b0, b1 / b0, b2 / b0, rootB0 / b0, poles.dPos / b0);
     return directForm(b0, b1, b2, poles.a1, poles.a2, poles.dPos, rootB0);
 }
 

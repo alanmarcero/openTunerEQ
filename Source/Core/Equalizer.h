@@ -48,7 +48,7 @@ private:
         double wet = 1;
         std::array<Biquad, 2> detectors {};
         double envelope = 0, detectorHz = -1, detectorQ = -1, dynamicGainDb = 0;
-        std::array<double, 2> driveHistory {};
+        std::array<double, 2> driveHistory {}, driveDcX {}, driveDcY {};
     };
     std::array<Band, 5> bands;
     double rate = 48000;
@@ -62,6 +62,7 @@ private:
     bool autoGain = false;
     std::array<std::array<Biquad, 2>, 2> inputWeighting {}, outputWeighting {};
     double inputPower = 0, outputPower = 0, loudnessSmoothing = 0, autoGainLevel = 1;
+    double dcBlockCoeff = 0;
     std::array<double, 2> clipHistory {};
     double dynamicThresholdDb = -24, dynamicAttack = 0, dynamicRelease = 0;
     int fadeSamples = 480;
