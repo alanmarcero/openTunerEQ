@@ -183,7 +183,7 @@ void TunerEditor::timerCallback() {
     const bool dynamicBand = std::any_of(bands.begin(), bands.end(), [](const ote::BandSettings& b) { return b.enabled && ote::usesDynamics(b); });
     ui::showActive(phaseComp, "Give the untouched channel of a Left, Right, Mid or Side cut the cut's passband phase.",
                    oneSidedCut ? "" : "Place a high-pass or low-pass band on Left, Right, Mid or Side to use it.");
-    ui::showActive(qMode, "Bell width law. Symmetric matches boost and cut widths, Constant keeps Q fixed, Proportional narrows as gain grows.",
+    ui::showActive(qMode, "Bell width law. Symmetric widens boosts and narrows cuts as gain grows, Constant keeps Q fixed, Proportional narrows both as gain grows.",
                    shapedBell ? "" : "Boost or cut a Bell band to use it.");
     ui::showActive(dynThreshold, "Level at which dynamic bands start to act.", dynamicBand ? "" : "Set a band's dynamic range to use it.");
     ui::showActive(autoGain, "Match the output's K-weighted loudness to the input so EQ moves are heard at equal level.",
