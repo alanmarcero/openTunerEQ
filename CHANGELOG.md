@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.9.9
+
+- Drive glides over 10 ms and blends its saturation in over the first 5%, so moving Drive up from 0 does not click. A 1% step switched in a full saturation stage at once. Settings from 5% up sound as before.
+- Changing a band's placement fades the band out, moves it and fades it back in. The right channel stepped.
+- A Dynamic band that is turned back on, or switched back to dynamic, starts from its set gain. It applied its full Dynamic range from the old level, -12 dB on a quiet tone.
+- Bypass passes the input untouched, because the soft ceiling shapes only the processed signal. Bypass lowered a +3 dBFS peak by 2.15 dB.
+- The Symmetric tooltip says it widens boosts and narrows cuts as gain grows. It said boost and cut widths match.
+- Switch parameters restore as fully on or off when a session loads.
+
 ## v1.9.8
 
 - Keeps the Shape, Slope, and phase-align settings of both filter banks fixed while a change to them crossfades, so neither bank switches onto stale filter state.
