@@ -98,6 +98,10 @@ int main() {
     std::fill(l.begin(), l.end(), 0.25f); std::fill(r.begin(), r.end(), -0.125f);
     eq.process(channels, 2, static_cast<int>(l.size()));
     near(l.back(), 0.25, 1e-6, "global bypass transparent");
+    std::fill(l.begin(), l.end(), 1.4125f); std::fill(r.begin(), r.end(), -1.0f);
+    eq.process(channels, 2, static_cast<int>(l.size()));
+    near(l.back(), 1.4125, 1e-6, "global bypass passes +3 dBFS untouched");
+    near(r.back(), -1.0, 1e-6, "global bypass passes 0 dBFS untouched");
 
     settings = {};
     near(estimateTailSeconds(settings, 48000), 0, 1e-9, "flat EQ has no tail");

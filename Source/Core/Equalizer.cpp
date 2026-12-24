@@ -355,8 +355,8 @@ void Equalizer::process(float* const* channels, int channelCount, int samples) n
         autoGainLevel += (autoGainTarget - autoGainLevel) * gainSmoothing;
         for (int c = 0; c < channelCount; ++c) {
             const auto idx = static_cast<size_t>(c);
-            double sample = dry[idx] + (0.5 - 0.5 * std::cos(std::numbers::pi * bypassWet)) * (wet[idx] * outputGain * autoGainLevel - dry[idx]);
-            channels[c][frame] = static_cast<float>(softCeiling.process(sample, clipHistory[idx]));
+            const auto ceiled = softCeiling.process(wet[idx] * outputGain * autoGainLevel, clipHistory[idx]);
+            channels[c][frame] = static_cast<float>(dry[idx] + (0.5 - 0.5 * std::cos(std::numbers::pi * bypassWet)) * (ceiled - dry[idx]));
         }
     }
 }
