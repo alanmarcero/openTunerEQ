@@ -43,6 +43,7 @@ private:
     struct Band {
         std::array<Bank, 2> banks;
         BandSettings target;
+        Placement placement = Placement::Stereo;
         int active = 0;
         int remaining = 0, priming = 0;
         double wet = 1;

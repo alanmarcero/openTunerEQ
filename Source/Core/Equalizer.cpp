@@ -210,6 +210,7 @@ void Equalizer::setSettings(const Settings& settings, bool immediately) noexcept
         band.target.compensatePhase = settings.phaseCompensation && isOneSidedCut(settings.bands[i]);
         if (immediately) {
             band.active = 0; band.remaining = band.priming = 0; band.wet = band.target.enabled ? 1 : 0;
+            band.placement = band.target.placement;
             for (auto& bank : band.banks) {
                 bank.current = band.target; bank.reset(); bank.update(band.target, rate, 0);
             }
@@ -273,7 +274,9 @@ void Equalizer::process(float* const* channels, int channelCount, int samples) n
                 band.driveDcY = {};
                 continue;
             }
-            band.wet = approach(band.wet, band.target.enabled ? 1 : 0, fadeStep);
+            // A placement change fades the band out, moves it, then fades it back in.
+            if (band.wet == 0.0) band.placement = band.target.placement;
+            band.wet = approach(band.wet, band.target.enabled && band.placement == band.target.placement ? 1 : 0, fadeStep);
             // The next topology runs silently until its state is primed, then takes over on an equal-power fade.
             const auto blend = 0.5 * std::numbers::pi * (1.0 - static_cast<double>(band.remaining) / fadeSamples);
             const auto wetMix = 0.5 - 0.5 * std::cos(std::numbers::pi * band.wet);
@@ -300,7 +303,7 @@ void Equalizer::process(float* const* channels, int channelCount, int samples) n
             auto shaped = [&](double input, int channel) { return through(&Bank::process, input, channel); };
             // The untouched channel gets the cut's passband phase so one-sided cuts do not smear transients.
             auto aligned = [&](double input, int channel) { return through(&Bank::align, input, channel); };
-            const auto place = band.target.placement;
+            const auto place = band.placement;
 
             // The detector hears what the band processes, band-limited to the band's note.
             if (usesDynamics(band.target)) {

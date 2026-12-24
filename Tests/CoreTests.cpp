@@ -226,6 +226,24 @@ int main() {
         check(rmsFrom(right, 8192) > 0.10, "Right placement boosts the right channel");
     }
     {
+        Settings stereo = isolated();
+        stereo.bands[0].gainDb = 6;
+        Equalizer eq;
+        eq.prepare(48000); eq.setSettings(stereo, true);
+        std::vector<float> left(9612), right(9612);
+        sine(left, right, 1000, 0.25f, 0);
+        float* channels[] = {left.data(), right.data()};
+        eq.process(channels, 2, 4812);
+        stereo.bands[0].placement = Placement::Left;
+        eq.setSettings(stereo);
+        float* rest[] = {left.data() + 4812, right.data() + 4812};
+        eq.process(rest, 2, 4800);
+        double steadyStep = 0, switchStep = 0;
+        for (size_t i = 2400; i < 4812; ++i) steadyStep = std::max(steadyStep, std::abs(static_cast<double>(right[i]) - right[i - 1]));
+        for (size_t i = 4812; i < 9612; ++i) switchStep = std::max(switchStep, std::abs(static_cast<double>(right[i]) - right[i - 1]));
+        check(switchStep <= 1.1 * steadyStep, "a placement change fades instead of stepping the right channel");
+    }
+    {
         Settings mid = isolated();
         mid.bands[0].gainDb = 12;
         mid.bands[0].placement = Placement::Mid;
