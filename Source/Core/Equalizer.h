@@ -48,7 +48,7 @@ private:
         int remaining = 0, priming = 0;
         double wet = 1;
         std::array<Biquad, 2> detectors {};
-        double envelope = 0, detectorHz = -1, detectorQ = -1, dynamicGainDb = 0;
+        double envelope = 0, detectorHz = -1, detectorQ = -1, dynamicGainDb = 0, drive = 0;
         std::array<double, 2> driveHistory {}, driveDcX {}, driveDcY {};
     };
     std::array<Band, 5> bands;

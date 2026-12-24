@@ -665,6 +665,33 @@ int main() {
             check(std::abs(meanDc) < 1.0e-4, "drive DC blocker removes rectified DC offset");
             check(h2Db > -50.0 && h2Db < -10.0, "drive DC blocker preserves even harmonics");
         }
+
+        // Drive goes from 0 to 1% at a sine peak, where a sudden saturation stage would step the output.
+        Settings stepped = isolated();
+        stepped.snap = false;
+        stepped.bands[0].gainDb = 12;
+        Equalizer eq;
+        eq.prepare(48000); eq.setSettings(stepped, true);
+        std::vector<float> left(48000), right(48000);
+        sine(left, right, 1000, 0.25f, 0);
+        float* channels[] = {left.data(), right.data()};
+        eq.process(channels, 2, 24012);
+        stepped.bands[0].drive = 0.01;
+        eq.setSettings(stepped);
+        float* rest[] = {left.data() + 24012, right.data() + 24012};
+        eq.process(rest, 2, 48000 - 24012);
+        auto largest = [&](int from, int to, auto measure) {
+            double result = 0;
+            for (int i = from; i < to; ++i) result = std::max(result, measure(static_cast<size_t>(i)));
+            return result;
+        };
+        auto curvature = [&](size_t i) { return std::abs(static_cast<double>(left[i]) - 2.0 * left[i - 1] + left[i - 2]); };
+        auto level = [&](size_t i) { return std::abs(static_cast<double>(left[i])); };
+        const auto stepBefore = largest(23000, 24012, curvature), stepAfter = largest(24012, 26000, curvature);
+        const auto peakBefore = largest(12000, 24012, level), peakAfter = largest(36000, 48000, level);
+        std::cout << "drive 0 to 1%: curvature " << stepBefore << " -> " << stepAfter << ", peak " << peakBefore << " -> " << peakAfter << "\n";
+        check(stepAfter < stepBefore + 1.0e-3, "1% drive fades in without a step");
+        check(std::abs(peakAfter - peakBefore) < 0.05, "1% drive barely changes the level");
     }
     {
         auto hot = [&](float amplitude, double outputDb) {

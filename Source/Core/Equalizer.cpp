@@ -211,6 +211,7 @@ void Equalizer::setSettings(const Settings& settings, bool immediately) noexcept
         if (immediately) {
             band.active = 0; band.remaining = band.priming = 0; band.wet = band.target.enabled ? 1 : 0;
             band.placement = band.target.placement;
+            band.drive = band.target.drive;
             for (auto& bank : band.banks) {
                 bank.current = band.target; bank.reset(); bank.update(band.target, rate, 0);
             }
@@ -279,6 +280,7 @@ void Equalizer::process(float* const* channels, int channelCount, int samples) n
             // A placement change fades the band out, moves it, then fades it back in.
             if (band.wet == 0.0) band.placement = band.target.placement;
             band.wet = approach(band.wet, band.target.enabled && band.placement == band.target.placement ? 1 : 0, fadeStep);
+            band.drive += (band.target.drive - band.drive) * gainSmoothing;
             // The next topology runs silently until its state is primed, then takes over on an equal-power fade.
             const auto blend = 0.5 * std::numbers::pi * (1.0 - static_cast<double>(band.remaining) / fadeSamples);
             const auto wetMix = 0.5 - 0.5 * std::cos(std::numbers::pi * band.wet);
@@ -290,14 +292,15 @@ void Equalizer::process(float* const* channels, int channelCount, int samples) n
                     if (band.priming == 0) filtered = std::cos(blend) * filtered + std::sin(blend) * next;
                 }
                 const auto ch = static_cast<size_t>(channel);
-                const auto driveActive = path == &Bank::process && band.target.drive > 0.0 && usesGain(band.target.shape);
+                const auto driveActive = path == &Bank::process && band.drive > 1.0e-6 && usesGain(band.target.shape);
                 if (driveActive) {
-                    const auto sat = saturate(filtered - input, band.driveHistory[ch], band.target.drive);
+                    const auto sat = saturate(filtered - input, band.driveHistory[ch], band.drive);
                     auto dc = sat - band.driveDcX[ch] + dcBlockCoeff * band.driveDcY[ch];
                     if (std::abs(dc) < 1.0e-30) dc = 0.0;
                     band.driveDcX[ch] = sat;
                     band.driveDcY[ch] = dc;
-                    filtered = input + dc;
+                    // Blend the saturation in over the first 5% of Drive, so 1% is not already a full tanh.
+                    filtered += std::min(1.0, band.drive / 0.05) * (input + dc - filtered);
                 }
                 if (path == &Bank::process && !driveActive) band.driveDcX[ch] = band.driveDcY[ch] = 0.0;
                 return input + wetMix * (filtered - input);
