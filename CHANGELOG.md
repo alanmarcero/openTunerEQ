@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.9.8
+
+- Keeps the Shape, Slope, and phase-align settings of both filter banks fixed while a change to them crossfades, so neither bank switches onto stale filter state.
+- Builds a Bell cut as the inverse of the same-size Bell boost, which fixes the cut depth at the center frequency and the response near Nyquist.
+- Adds a 5 Hz DC blocker after the Drive saturation in each band.
+- Replaces non-finite input samples (NaN, infinity) with zero before they reach the filters.
+- Adds an app icon to the Windows and macOS builds.
+- Refreshes the README.
+
 ## v1.9.7
 
 - Unifies parameter locking across all parameters under a single Right/Alt-click `Lock Param` menu item (checked when enabled) and removes separate lock icons and section locks.
