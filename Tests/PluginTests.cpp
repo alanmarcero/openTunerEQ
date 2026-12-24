@@ -341,7 +341,9 @@ int main(int argc, char** argv) {
     juce::MemoryBlock state;
     processor.getStateInformation(state);
     TunerProcessor restored;
+    restored.state.getParameter("analyzerEnabled")->setValueNotifyingHost(0.6f);
     restored.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    require(restored.state.getParameter("analyzerEnabled")->getValue() == 1.0f, "state restore snaps a raw host bool");
     restored.prepareToPlay(48000, 512);
     require(std::abs(restored.bandFrequency(0) - 445) < 0.01, "state restores frequency and snap");
     require(std::abs(restored.readSettings().bands[0].gainDb - 12) < 0.001, "state restores gain");
