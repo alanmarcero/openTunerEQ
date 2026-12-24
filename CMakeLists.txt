@@ -45,6 +45,14 @@ if(OTE_BUILD_PLUGIN)
     target_compile_definitions(openTunerEQ PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
     target_link_libraries(openTunerEQ PRIVATE tuner_core TunerAssets
         PUBLIC juce::juce_audio_utils juce::juce_dsp juce::juce_recommended_config_flags)
+    if(APPLE)
+        # The JUCE build steps leave the bundle signatures invalid. Sign each bundle again last.
+        foreach(format IN LISTS plugin_formats)
+            add_custom_command(TARGET openTunerEQ_${format} POST_BUILD
+                COMMAND codesign --force --deep --sign - "$<TARGET_BUNDLE_DIR:openTunerEQ_${format}>"
+                VERBATIM)
+        endforeach()
+    endif()
     if(OTE_BUILD_TESTS)
         add_executable(plugin_tests Tests/PluginTests.cpp)
         target_link_libraries(plugin_tests PRIVATE openTunerEQ tuner_core TunerAssets)
