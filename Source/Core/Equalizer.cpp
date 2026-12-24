@@ -272,6 +272,8 @@ void Equalizer::process(float* const* channels, int channelCount, int samples) n
             if (!band.target.enabled && band.wet == 0.0 && band.remaining == 0) {
                 band.driveDcX = {};
                 band.driveDcY = {};
+                band.envelope = 0;
+                for (auto& detector : band.detectors) detector.reset();
                 continue;
             }
             // A placement change fades the band out, moves it, then fades it back in.
@@ -314,6 +316,9 @@ void Equalizer::process(float* const* channels, int channelCount, int samples) n
                 auto level = std::abs(band.detectors[0].process(input));
                 if (channelCount == 2 && place == Placement::Stereo) level = std::max(level, std::abs(band.detectors[1].process(wet[1])));
                 band.envelope += (level - band.envelope) * (level > band.envelope ? dynamicAttack : dynamicRelease);
+            } else {
+                band.envelope = 0;
+                for (auto& detector : band.detectors) detector.reset();
             }
             if (channelCount < 2) {
                 if (place != Placement::Right && place != Placement::Side)

@@ -504,6 +504,27 @@ int main() {
         near(dynamicDb(-12, 1000, 0.005f), 0, 0.1, "dynamic band leaves a quiet note untouched");
         near(dynamicDb(-12, 100, 0.5f), 0, 0.5, "dynamic band ignores loud content away from its note");
         near(dynamicDb(6, 1000, 0.5f), 6, 1.0, "dynamic band enhances upward above threshold");
+        Settings dynamic = isolated();
+        dynamic.bands[0].q = 4;
+        dynamic.bands[0].dynamicDb = -12;
+        dynamic.dynamicThresholdDb = -30;
+        dynamic.snap = false;
+        Equalizer eq;
+        eq.prepare(48000); eq.setSettings(dynamic, true);
+        std::vector<float> loud(28800), loudRight(28800), quiet(64), quietRight(64);
+        sine(loud, loudRight, 1000, 0.5f, 0);
+        sine(quiet, quietRight, 1000, 0.005f, 0);
+        float* loudChannels[] = {loud.data(), loudRight.data()};
+        eq.process(loudChannels, 2, 24000);
+        dynamic.bands[0].enabled = false;
+        eq.setSettings(dynamic);
+        float* restChannels[] = {loud.data() + 24000, loudRight.data() + 24000};
+        eq.process(restChannels, 2, 4800);
+        dynamic.bands[0].enabled = true;
+        eq.setSettings(dynamic);
+        float* quietChannels[] = {quiet.data(), quietRight.data()};
+        eq.process(quietChannels, 2, 64);
+        near(eq.dynamicGainDb(0), 0, 0.5, "a re-enabled dynamic band forgets the level from before it was off");
     }
     {
         const auto checkMorph = [&](const Settings& from, const Settings& to, double toneHz, int settleOffset,
