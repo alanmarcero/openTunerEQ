@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.9.10
+
+- Clamped the EQ response curve gracefully near Nyquist at 44.1 and 48 kHz (removing the `-150 dB` plot cliff) and added right-click band node reset / bypass menus and formatted value entry.
+
 ## v1.9.9
 
 - Drive glides over 10 ms and blends its saturation in over the first 5%, so moving Drive up from 0 does not click. A 1% step switched in a full saturation stage at once. Settings from 5% up sound as before.
