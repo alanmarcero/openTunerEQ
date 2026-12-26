@@ -84,6 +84,7 @@ TunerEditor::TunerEditor(TunerProcessor& p)
     outputAttachment = std::make_unique<params::State::SliderAttachment>(p.state, "output", output);
     reference.setComponentID("a4");
     reference.setSliderStyle(juce::Slider::LinearHorizontal); reference.setTextBoxStyle(juce::Slider::TextBoxRight, false, 62, 22);
+    reference.setDoubleClickReturnValue(true, ote::standardPitch);
     reference.setTooltip("Tuning reference: the frequency of A4. Notes, snapping and cents follow it.");
     referenceAttachment = std::make_unique<params::State::SliderAttachment>(p.state, "a4", reference);
     for (juce::Component* c : std::initializer_list<juce::Component*>{&graph, &piano, &suite, &qMode, &dynThreshold, &scale, &output, &reference, &selectedLabel, &rangeLabel, &octaveDown, &octaveUp}) content.addAndMakeVisible(c);
@@ -211,6 +212,7 @@ void TunerEditor::resized() {
 }
 void TunerEditor::mouseDown(const juce::MouseEvent& e) {
     if (!(e.mods.isPopupMenu() || e.mods.isAltDown())) return;
+    if (dynamic_cast<const juce::TextEditor*>(e.originalComponent) != nullptr) return;
     juce::String paramId;
     juce::Component* target = nullptr;
     for (auto* c = e.eventComponent; c != nullptr && c != &content; c = c->getParentComponent()) {
@@ -228,9 +230,14 @@ void TunerEditor::mouseDown(const juce::MouseEvent& e) {
     }
     auto* param = processor.state.getParameter(paramId);
     if (param == nullptr) return;
+    const bool canTypeValue = dynamic_cast<const juce::Slider*>(target) != nullptr
+        || dynamic_cast<const juce::AudioParameterFloat*>(param) != nullptr;
     juce::PopupMenu menu;
     const bool locked = processor.isParamLocked(paramId);
     menu.addItem(1, "Lock Param", true, locked);
+    menu.addItem(2, "Reset to Default");
+    if (canTypeValue) menu.addItem(3, "Enter Value...");
+    menu.addSeparator();
     juce::PopupMenu ccMenu;
     processor.midiCc.addMenuItems(ccMenu, paramId);
     menu.addSubMenu("MIDI CC", ccMenu);
@@ -239,11 +246,54 @@ void TunerEditor::mouseDown(const juce::MouseEvent& e) {
     processor.midiCc.addValueMenuItems(valueMenu, paramId, valueItems);
     menu.addSubMenu("Value", valueMenu);
     juce::Component::SafePointer<TunerEditor> safe(this);
+    juce::Component::SafePointer<juce::Component> safeTarget(target);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(target),
-                       [safe, paramId, values = std::move(valueItems)](int choice) {
-                           if (safe == nullptr) return;
+                       [safe, safeTarget, paramId, values = std::move(valueItems)](int choice) {
+                           if (safe == nullptr || choice == 0) return;
                            if (choice == 1) {
                                safe->processor.setParamLocked(paramId, !safe->processor.isParamLocked(paramId));
+                               return;
+                           }
+                           if (choice == 2) {
+                               if (auto* p = safe->processor.state.getParameter(paramId)) {
+                                   safe->processor.midiCc.clearOverrideFor(paramId);
+                                   p->beginChangeGesture();
+                                   p->setValueNotifyingHost(p->getDefaultValue());
+                                   p->endChangeGesture();
+                               }
+                               return;
+                           }
+                           if (choice == 3) {
+                               if (auto* slider = dynamic_cast<juce::Slider*>(safeTarget.getComponent());
+                                   slider != nullptr && slider->getTextBoxPosition() != juce::Slider::NoTextBox
+                                   && slider->isTextBoxEditable()) {
+                                   slider->showTextBox();
+                                   return;
+                               }
+                               if (safeTarget == nullptr) return;
+                               auto* p = safe->processor.state.getParameter(paramId);
+                               if (p == nullptr) return;
+                               auto* dialog = new juce::AlertWindow("Enter Value", p->getName(128),
+                                                                    juce::MessageBoxIconType::NoIcon, safeTarget.getComponent());
+                               dialog->setLookAndFeel(&safe->theme);
+                               dialog->addTextEditor("value", p->getCurrentValueAsText(), p->getLabel());
+                               dialog->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
+                               dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+                               juce::Component::SafePointer<juce::AlertWindow> safeDialog(dialog);
+                               dialog->enterModalState(true, juce::ModalCallbackFunction::create(
+                                   [safe, safeDialog, paramId](int modalResult) {
+                                       if (safeDialog != nullptr) safeDialog->setLookAndFeel(nullptr);
+                                       if (modalResult != 1 || safe == nullptr || safeDialog == nullptr) return;
+                                       auto* paramPtr = safe->processor.state.getParameter(paramId);
+                                       auto* editor = safeDialog->getTextEditor("value");
+                                       if (paramPtr == nullptr || editor == nullptr) return;
+                                       const auto typed = editor->getText().trim();
+                                       if (typed.isEmpty()) return;
+                                       safe->processor.midiCc.clearOverrideFor(paramId);
+                                       paramPtr->beginChangeGesture();
+                                       paramPtr->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, paramPtr->getValueForText(typed)));
+                                       paramPtr->endChangeGesture();
+                                   }), true);
                                return;
                            }
                            if (!safe->processor.midiCc.applyMenuItem(paramId, choice))

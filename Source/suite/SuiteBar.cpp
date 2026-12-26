@@ -8,10 +8,14 @@ public:
     Browser(TunerProcessor& processorIn, juce::LookAndFeel& feel) : processor(processorIn), presets(processorIn.presets()) {
         setLookAndFeel(&feel);
         search.setTextToShowWhenEmpty("Search presets", ui::muted);
+        search.setJustification(juce::Justification::centredLeft);
         search.setComponentID("presetSearch");
+        search.setTooltip("Filter factory and user presets by name.");
         search.onTextChange = [this] { reload(); };
         nameInput.setComponentID("presetNameInput");
         nameInput.setTitle("Preset name");
+        nameInput.setJustification(juce::Justification::centredLeft);
+        nameInput.setTooltip("Type a preset name, then press Enter to confirm or Esc to cancel.");
         nameInput.setTextToShowWhenEmpty("Preset name", ui::muted);
         nameInput.onReturnKey = [this] { commitName(); };
         nameInput.onEscapeKey = [this] { cancelName(); };
@@ -26,6 +30,10 @@ public:
         for (auto* button : {&loadButton, &saveButton, &renameButton, &deleteButton}) addAndMakeVisible(button);
         search.setTitle("Search presets"); list.setTitle("Presets");
         loadButton.setTitle("Load preset"); saveButton.setTitle("Save preset"); renameButton.setTitle("Rename preset"); deleteButton.setTitle("Delete preset");
+        loadButton.setTooltip("Load the selected preset.");
+        saveButton.setTooltip("Save the current EQ settings as a user preset.");
+        renameButton.setTooltip("Rename the selected user preset.");
+        deleteButton.setTooltip("Delete the selected user preset.");
         loadButton.setComponentID("presetLoad");
         saveButton.setComponentID("presetSave");
         renameButton.setComponentID("presetRename");
@@ -63,7 +71,7 @@ public:
         addAndMakeVisible(status);
         reload();
     }
-    ~Browser() override { list.setModel(nullptr); setLookAndFeel(nullptr); }
+    ~Browser() override { stopTimer(); list.setModel(nullptr); setLookAndFeel(nullptr); }
     void resized() override {
         search.setBounds(8, 8, getWidth() - 16, 32);
         const int inputSpace = nameInput.isVisible() ? 36 : 0;
@@ -111,6 +119,7 @@ private:
         g.drawText(item.factory ? "Factory" : "User", width - 100, 0, 88, height, juce::Justification::centredRight);
     }
     void listBoxItemClicked(int row, const juce::MouseEvent& event) override {
+        if (event.mods.isPopupMenu() || event.mods.isAltDown()) return;
         if (event.x < 44 && juce::isPositiveAndBelow(row, rows.size())) {
             auto item = rows.getReference(row);
             presets.setFavorite(item, !item.favorite);
@@ -124,7 +133,10 @@ private:
         disarm();
         updateActions();
     }
-    void listBoxItemDoubleClicked(int, const juce::MouseEvent&) override { loadSelected(); }
+    void listBoxItemDoubleClicked(int, const juce::MouseEvent& event) override {
+        if (event.mods.isPopupMenu() || event.mods.isAltDown()) return;
+        loadSelected();
+    }
     void reload() {
         disarm();
         rows = presets.filtered(search.getText());
@@ -177,7 +189,7 @@ private:
     PresetStore& presets;
     juce::TextEditor search, nameInput;
     juce::ListBox list {"Presets", this};
-    juce::TextButton loadButton {"Load"}, saveButton {"Save"}, renameButton {"Rename"}, deleteButton {"Delete"};
+    ui::PopupSafeControl<juce::TextButton> loadButton {"Load"}, saveButton {"Save"}, renameButton {"Rename"}, deleteButton {"Delete"};
     juce::Label status;
     juce::Array<PresetStore::Item> rows;
     juce::TextButton* armed = nullptr;

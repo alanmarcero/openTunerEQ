@@ -8,6 +8,7 @@ constexpr float nodeReach = 26;
 }
 ResponseGraph::ResponseGraph(TunerProcessor& p) : processor(p), analyzer(p.spectrum) {
     setName("Equalizer response graph");
+    setTooltip("Drag a band node to adjust frequency and gain (Shift-drag for fine control). Scroll over a node to adjust Q, double-click to enable or bypass, Alt-click to tune the selected band, or right-click a node for bypass, reset, lock, and MIDI CC options.");
     auto choices = [&p](const char* id) { return dynamic_cast<juce::AudioParameterChoice&>(*p.state.getParameter(id)).choices; };
     analyzerToggle.setComponentID("analyzerEnabled");
     analyzerToggle.setClickingTogglesState(true);
@@ -103,7 +104,11 @@ void ResponseGraph::animate() {
 }
 juce::Rectangle<float> ResponseGraph::plot() const { return getLocalBounds().toFloat().withTrimmedLeft(48).withTrimmedRight(48).withTrimmedTop(44).withTrimmedBottom(32); }
 double ResponseGraph::frequencyAt(float x) const { const auto p = plot(); return 20 * std::pow(1000.0, juce::jlimit(0.0f, 1.0f, (x - p.getX()) / p.getWidth())); }
-float ResponseGraph::xFor(double hz) const { const auto p = plot(); return p.getX() + static_cast<float>(std::log(hz / 20.0) / std::log(1000.0)) * p.getWidth(); }
+float ResponseGraph::xFor(double hz) const {
+    const auto p = plot();
+    const double clamped = std::clamp(std::isfinite(hz) ? hz : 20.0, 20.0, 20000.0);
+    return p.getX() + static_cast<float>(std::log(clamped / 20.0) / std::log(1000.0)) * p.getWidth();
+}
 float ResponseGraph::yFor(double db) const { auto p = plot(); return p.getCentreY() - static_cast<float>(std::clamp(db, -25.0, 25.0)) / 48.0f * p.getHeight(); }
 juce::Point<float> ResponseGraph::pointFor(int index) const {
     auto b = processor.readSettings().bands[static_cast<size_t>(index)];
@@ -160,23 +165,20 @@ void ResponseGraph::paint(juce::Graphics& g) {
             }
         }
         const int steps = static_cast<int>(p.getWidth() / 2);
+        const double nyquistLimit = std::max(20.0, rate * 0.499);
         for (int step = 0; step <= steps; ++step) {
             const auto x = p.getX() + p.getWidth() * step / steps;
             const auto frequency = 20.0 * std::pow(1000.0, static_cast<double>(step) / steps);
-            const double w = 2.0 * juce::MathConstants<double>::pi * frequency / rate;
+            const double w = 2.0 * juce::MathConstants<double>::pi * std::min(frequency, nyquistLimit) / rate;
             double sum = settings.outputDb;
             for (size_t i = 0; i < 5; ++i) {
                 double db = 0.0;
                 if (settings.bands[i].enabled) {
-                    if (frequency < rate * 0.5) {
-                        double mag = 1.0;
-                        for (int s = 0; s < designs[i].count; ++s) {
-                            mag *= designs[i].stages[static_cast<size_t>(s)].magnitude(w);
-                        }
-                        db = 20.0 * std::log10(std::max(1.0e-15, mag));
-                    } else {
-                        db = -150.0;
+                    double mag = 1.0;
+                    for (int s = 0; s < designs[i].count; ++s) {
+                        mag *= designs[i].stages[static_cast<size_t>(s)].magnitude(w);
                     }
+                    db = 20.0 * std::log10(std::max(1.0e-15, mag));
                 }
                 if (settings.bands[i].placement == ote::Placement::Stereo) sum += db;
                 if (step == 0) curves[i].startNewSubPath(x, yFor(db)); else curves[i].lineTo(x, yFor(db));
@@ -195,6 +197,13 @@ void ResponseGraph::paint(juce::Graphics& g) {
     }
     {
         juce::Graphics::ScopedSaveState save(g); g.reduceClipRegion(p.toNearestInt());
+        if (rate * 0.5 < 20000.0) {
+            const float nyquistX = xFor(rate * 0.5);
+            g.setColour(juce::Colours::black.withAlpha(0.28f));
+            g.fillRect(juce::Rectangle<float>(nyquistX, p.getY(), p.getRight() - nyquistX, p.getHeight()));
+            g.setColour(ui::muted.withAlpha(0.32f));
+            g.drawVerticalLine(juce::roundToInt(nyquistX), p.getY(), p.getBottom());
+        }
         g.setColour(ui::copper.withAlpha(0.07f)); g.fillPath(totalFill);
         for (size_t i = 0; i < 5; ++i) {
             g.setColour(ui::bandColours[i].withAlpha(static_cast<int>(i) == selected ? 0.75f : 0.28f));
@@ -306,6 +315,9 @@ void ResponseGraph::mouseDown(const juce::MouseEvent& e) {
         if (ote::usesGain(b.shape)) ids.push_back(params::bandId(band, "gain"));
         if (ote::usesQ(b)) ids.push_back(params::bandId(band, "q"));
         juce::PopupMenu menu;
+        menu.addItem(50, b.enabled ? "Bypass Band" : "Enable Band");
+        menu.addItem(51, "Reset Band");
+        menu.addSeparator();
         juce::PopupMenu lockSub;
         std::vector<std::vector<float>> valueItems(ids.size());
         int itemId = 1;
@@ -331,8 +343,26 @@ void ResponseGraph::mouseDown(const juce::MouseEvent& e) {
         juce::Component::SafePointer<ResponseGraph> safe(this);
         const auto screenPos = e.getScreenPosition();
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetScreenArea({screenPos.x, screenPos.y, 1, 1}),
-                           [safe, ids, values = std::move(valueItems)](int choice) {
+                           [safe, band, bandWasEnabled = b.enabled, ids, values = std::move(valueItems)](int choice) {
                                if (safe == nullptr || choice <= 0) return;
+                               if (choice == 50) {
+                                   const auto enabledId = params::bandId(band, "enabled");
+                                   safe->processor.midiCc.clearOverrideFor(enabledId);
+                                   safe->processor.setParameter(enabledId, bandWasEnabled ? 0.0f : 1.0f);
+                                   return;
+                               }
+                               if (choice == 51) {
+                                   safe->processor.history().applyChange("Reset band", [&] {
+                                       for (const char* key : {"enabled", "freq", "gain", "q", "dyn", "drive"}) {
+                                           const auto id = params::bandId(band, key);
+                                           if (safe->processor.isParamLocked(id)) continue;
+                                           safe->processor.midiCc.clearOverrideFor(id);
+                                           if (auto* p = safe->processor.state.getParameter(id))
+                                               p->setValueNotifyingHost(p->getDefaultValue());
+                                       }
+                                   });
+                                   return;
+                               }
                                if (choice >= 20000) {
                                    const auto index = static_cast<size_t>((choice - 20000) / 100);
                                    if (index < ids.size())
@@ -374,7 +404,8 @@ void ResponseGraph::mouseDrag(const juce::MouseEvent& e) {
     const auto p = plot();
     const auto settings = processor.readSettings();
     const auto speed = e.mods.isShiftDown() ? 0.25f : 1.0f;
-    dragX = juce::jlimit(p.getX(), p.getRight(), dragX + (e.position.x - lastDrag.x) * speed);
+    const float maxDragX = xFor(std::min(ote::maxFrequency, processor.displaySampleRate() * 0.49));
+    dragX = juce::jlimit(p.getX(), maxDragX, dragX + (e.position.x - lastDrag.x) * speed);
     dragDb = juce::jlimit(-24.0 * settings.scale, 24.0 * settings.scale, dragDb - (e.position.y - lastDrag.y) * speed / p.getHeight() * 48);
     lastDrag = e.position;
     const auto hz = ote::effectiveFrequency(frequencyAt(dragX), settings.snap, processor.displaySampleRate(), processor.referencePitch());
@@ -395,6 +426,7 @@ void ResponseGraph::endGesture() {
 }
 void ResponseGraph::mouseUp(const juce::MouseEvent&) { endGesture(); }
 void ResponseGraph::mouseDoubleClick(const juce::MouseEvent& e) {
+    if (e.mods.isPopupMenu() || e.mods.isAltDown()) return;
     const auto band = nodeAt(e.position);
     if (band >= 0) processor.setParameter(params::bandId(band, "enabled"), processor.readSettings().bands[static_cast<size_t>(band)].enabled ? 0.0f : 1.0f);
 }

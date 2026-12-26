@@ -435,7 +435,7 @@ int main(int argc, char** argv) {
         return nullptr;
     };
     auto* piano = dynamic_cast<PianoStrip*>(findType(findType, *editor, true));
-    require(piano != nullptr, "piano present");
+    require(piano != nullptr && piano->getTooltip().isNotEmpty(), "piano present with tooltip");
     processor.setParameter("band0.freq", 16744.036f);
     // The keyboard shows C7 to B10, so C10 is the 22nd white key. A click maps to the keys as last painted.
     piano->createComponentSnapshot(piano->getLocalBounds());
@@ -451,7 +451,7 @@ int main(int argc, char** argv) {
             "a key clicked in the lowest octave stays under the cursor");
     processor.setParameter("band0.freq", 440); processor.setParameter("band0.gain", 0);
     auto* graph = dynamic_cast<ResponseGraph*>(findType(findType, *editor, false));
-    require(graph != nullptr, "graph present");
+    require(graph != nullptr && graph->getTooltip().isNotEmpty(), "graph present with tooltip");
     auto* visualizer = dynamic_cast<juce::TextButton*>(find(find, *editor, "analyzerEnabled"));
     auto* visualizerStyle = dynamic_cast<juce::ComboBox*>(find(find, *editor, "analyzerStyle"));
     auto* visualizerSource = dynamic_cast<juce::ComboBox*>(find(find, *editor, "analyzerSource"));
@@ -552,6 +552,13 @@ int main(int argc, char** argv) {
         const auto doomed = std::find_if(rows.begin(), rows.end(), [](const suite::PresetStore::Item& item) { return item.name == "Doomed"; });
         dynamic_cast<juce::ListBox*>(find(find, *browser, "presetList"))->selectRow(static_cast<int>(std::distance(rows.begin(), doomed)));
         checkTitles(*browser);
+        auto* searchInput = dynamic_cast<juce::TextEditor*>(find(find, *browser, "presetSearch"));
+        auto* nameField = dynamic_cast<juce::TextEditor*>(find(find, *browser, "presetNameInput"));
+        require(searchInput != nullptr && nameField != nullptr
+                && searchInput->getJustificationType() == juce::Justification::centredLeft
+                && nameField->getJustificationType() == juce::Justification::centredLeft
+                && searchInput->getTooltip().isNotEmpty() && nameField->getTooltip().isNotEmpty(),
+                "preset browser inputs use vertically centered justification and tooltips");
         auto* remove = dynamic_cast<juce::TextButton*>(find(find, *browser, "presetDelete"));
         remove->onClick();
         require(remove->getButtonText() == "Delete?" && confirming.presets().exists("Doomed"), "the first Delete click only asks");
@@ -626,6 +633,13 @@ int main(int argc, char** argv) {
         const juce::Point<int> lowZeroDb {48 + static_cast<int>(std::log(30.0 / 20) / std::log(1000.0) * (curves->getWidth() - 96)), 44 + (curves->getHeight() - 76) / 2};
         require(curves->createComponentSnapshot(curves->getLocalBounds()).getPixelAt(lowZeroDb.x, lowZeroDb.y).getBrightness() > 0.8f,
                 "the flat EQ draws the white sum at 0 dB");
+        soloing.prepareToPlay(16000, 512);
+        dynamic_cast<TunerEditor&>(*view).timerCallback();
+        const juce::Point<int> aboveNyquistZeroDb {48 + static_cast<int>(std::log(12000.0 / 20) / std::log(1000.0) * (curves->getWidth() - 96)), 44 + (curves->getHeight() - 76) / 2};
+        require(curves->createComponentSnapshot(curves->getLocalBounds()).getPixelAt(aboveNyquistZeroDb.x, aboveNyquistZeroDb.y).getBrightness() > 0.8f,
+                "flat EQ holds 0 dB past Nyquist at low sample rates instead of plunging to -150 dB");
+        soloing.prepareToPlay(48000, 512);
+        dynamic_cast<TunerEditor&>(*view).timerCallback();
         soloing.setParameter("soloSelected", 1);
         require(curves->createComponentSnapshot(curves->getLocalBounds()).getPixelAt(lowZeroDb.x, lowZeroDb.y).getBrightness() < 0.6f,
                 "Solo draws the band pass it plays, far below 0 dB at 30 Hz");

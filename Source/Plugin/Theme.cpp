@@ -35,7 +35,8 @@ void LevelMeter::timerCallback() {
     clipped = clipped || latest > 1.0f;
     if (std::tuple(level, held, clipped) != before) repaint();
 }
-void LevelMeter::mouseDown(const juce::MouseEvent&) {
+void LevelMeter::mouseDown(const juce::MouseEvent& event) {
+    if (event.mods.isPopupMenu() || event.mods.isAltDown()) return;
     clipped = false;
     repaint();
 }

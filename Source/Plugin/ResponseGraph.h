@@ -1,7 +1,7 @@
 #pragma once
 #include "PluginProcessor.h"
 #include "Theme.h"
-class ResponseGraph final : public juce::Component {
+class ResponseGraph final : public juce::Component, public juce::SettableTooltipClient {
 public:
     explicit ResponseGraph(TunerProcessor&);
     ~ResponseGraph() override;
@@ -53,9 +53,12 @@ private:
     void paintSpectrum(juce::Graphics&);
     double frequencyAt(float x) const;
 };
-class PianoStrip final : public juce::Component {
+class PianoStrip final : public juce::Component, public juce::SettableTooltipClient {
 public:
-    explicit PianoStrip(TunerProcessor& p) : processor(p) { setName("Piano note selector"); }
+    explicit PianoStrip(TunerProcessor& p) : processor(p) {
+        setName("Piano note selector");
+        setTooltip("Click or drag across keys to tune the selected EQ band to a musical note. Scroll to shift octaves.");
+    }
     void paint(juce::Graphics&) override;
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
