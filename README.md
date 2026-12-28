@@ -2,7 +2,7 @@
 
 Five-band equalizer with note-snapped frequency controls, a Vicanek matched analog filter engine, per-band dynamic EQ and drive, and a live audio analyzer.
 
-[Download latest release](https://github.com/alanmarcero/openTunerEQ-releases/releases/latest) | [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest) | [All plugins](https://alanmarcero.com/plugins)
+[Download latest release](https://github.com/alanmarcero/openTunerEQ/releases/latest) | [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest) | [All plugins](https://alanmarcero.com/plugins)
 
 ![openTunerEQ main editor and live spectrum analyzer](docs/screenshots/preview.png)
 
@@ -23,6 +23,26 @@ Five-band equalizer with note-snapped frequency controls, a Vicanek matched anal
 Shaped multi-band curve with a dashed Side (`S`) band response and Bars analyzer mode selected:
 
 ![openTunerEQ shaped EQ curve with side placement](assets/native-ui-bars.png)
+
+## Installation
+
+Recommended: install and keep the plugin updated with [OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest).
+
+Manual install on Windows x64:
+
+1. Download `openTunerEQ-Windows-x64.zip` from the [latest release](https://github.com/alanmarcero/openTunerEQ/releases/latest).
+2. Extract `openTunerEQ.vst3` into `C:\Program Files\Common Files\VST3\`.
+3. Optionally extract the standalone executable to any folder and run it directly.
+4. Rescan plugins in your DAW.
+
+Standard plugin folders if building or installing on other platforms:
+
+| Platform | Format | Default folder |
+| --- | --- | --- |
+| Windows | VST3 | `C:\Program Files\Common Files\VST3\` |
+| macOS | VST3 | `~/Library/Audio/Plug-Ins/VST3/` |
+| macOS | AU | `~/Library/Audio/Plug-Ins/Components/` |
+| Linux | VST3 | `~/.vst3/` |
 
 ## Formats and platforms
 
