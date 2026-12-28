@@ -2,7 +2,7 @@
 
 Five-band equalizer with note-snapped frequency controls, a Vicanek matched analog filter engine, per-band dynamic EQ and drive, and a live audio analyzer.
 
-[Download latest release](https://github.com/alanmarcero/openTunerEQ/releases/latest) | [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest) | [All plugins](https://alanmarcero.com/plugins)
+[Download latest release](https://github.com/alanmarcero/openTunerEQ/releases/latest) | [Install with OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager/releases/latest) | [All plugins](https://alanmarcero.com/plugins)
 
 ![openTunerEQ main editor and live spectrum analyzer](docs/screenshots/preview.png)
 
@@ -26,7 +26,7 @@ Shaped multi-band curve with a dashed Side (`S`) band response and Bars analyzer
 
 ## Installation
 
-Recommended: install and keep the plugin updated with [OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager-releases/releases/latest).
+Recommended: install and keep the plugin updated with [OpenVST Manager](https://github.com/alanmarcero/alan-m-OpenVSTManager/releases/latest).
 
 Manual install on Windows x64:
 
