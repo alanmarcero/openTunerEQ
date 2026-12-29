@@ -76,4 +76,4 @@ ctest --test-dir build-core --output-on-failure
 
 ## License
 
-GNU Affero General Public License v3.0 (AGPL-3.0). See [LICENSE](LICENSE) for full terms. JUCE remains under its own license.
+GNU Affero General Public License v3.0 (AGPL-3.0). See [LICENSE](LICENSE) and [THIRD_PARTY.md](THIRD_PARTY.md) for full terms. JUCE remains under its own license.
